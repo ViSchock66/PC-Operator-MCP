@@ -73,7 +73,15 @@ export function atomicWriteFileSync(filePath, content) {
 }
 
 function generatePin() {
-  return crypto.randomBytes(4).toString('hex').toUpperCase();
+  return crypto.randomBytes(8).toString('hex').toUpperCase();
+}
+
+function generateAdminSessionSecret() {
+  return crypto.randomBytes(32).toString('hex');
+}
+
+function hashSecret(value) {
+  return crypto.createHash('sha256').update(String(value || ''), 'utf8').digest('hex');
 }
 
 function generateStaticClient() {
@@ -270,11 +278,23 @@ export class ConfigManager {
     const apiKeys = [];
     if (Array.isArray(loaded.apiKeys)) {
       for (const k of loaded.apiKeys) {
-        if (k && typeof k.id === 'string' && typeof k.token === 'string' && k.token.length >= 16) {
+        if (!k || typeof k.id !== 'string') continue;
+        if (typeof k.tokenHash === 'string' && /^[0-9a-f]{64}$/i.test(k.tokenHash)) {
           apiKeys.push({
             id: k.id,
             name: String(k.name || 'Cliente API').slice(0, 64),
-            token: k.token,
+            tokenHash: k.tokenHash.toLowerCase(),
+            preview: typeof k.preview === 'string' && k.preview ? k.preview : 'gp_key_••••',
+            scopes: Array.isArray(k.scopes) && k.scopes.length ? k.scopes : ['mcp:tools'],
+            createdAt: k.createdAt || new Date().toISOString(),
+            lastUsedAt: k.lastUsedAt || null
+          });
+        } else if (typeof k.token === 'string' && k.token.length >= 16) {
+          apiKeys.push({
+            id: k.id,
+            name: String(k.name || 'Cliente API').slice(0, 64),
+            tokenHash: hashSecret(k.token),
+            preview: maskToken(k.token),
             scopes: Array.isArray(k.scopes) && k.scopes.length ? k.scopes : ['mcp:tools'],
             createdAt: k.createdAt || new Date().toISOString(),
             lastUsedAt: k.lastUsedAt || null
@@ -296,6 +316,10 @@ export class ConfigManager {
       port: Number.isFinite(resolvedPort) ? resolvedPort : 3333,
       host: loaded.host || '127.0.0.1',
       pin: process.env.MCP_PIN || loaded.pin || generatePin(),
+      adminSessionSecret:
+        typeof loaded.adminSessionSecret === 'string' && loaded.adminSessionSecret.length >= 32
+          ? loaded.adminSessionSecret
+          : generateAdminSessionSecret(),
       staticClient: loaded.staticClient?.client_id && loaded.staticClient?.client_secret
         ? loaded.staticClient
         : generateStaticClient(),
@@ -520,7 +544,7 @@ export class ConfigManager {
     return (this.config.apiKeys || []).map((k) => ({
       id: k.id,
       name: k.name,
-      preview: maskToken(k.token),
+      preview: k.preview || (k.token ? maskToken(k.token) : 'gp_key_••••'),
       scopes: k.scopes,
       createdAt: k.createdAt,
       lastUsedAt: k.lastUsedAt || null
@@ -535,19 +559,22 @@ export class ConfigManager {
     if (this.config.apiKeys.length >= 25) {
       throw new Error('Límite máximo de 25 API Keys alcanzado. Revoca alguna antes de crear otra.');
     }
-    const record = {
+    const rawToken = generateApiKeyToken();
+    const preview = maskToken(rawToken);
+    const storedRecord = {
       id: `key_${crypto.randomBytes(6).toString('hex')}`,
       name: cleanName,
-      token: generateApiKeyToken(),
+      tokenHash: hashSecret(rawToken),
+      preview,
       scopes: ['mcp:tools'],
       createdAt: new Date().toISOString(),
       lastUsedAt: null
     };
-    this.config.apiKeys.push(record);
+    this.config.apiKeys.push(storedRecord);
     this.save();
     return {
-      ...record,
-      preview: maskToken(record.token)
+      ...storedRecord,
+      token: rawToken
     };
   }
 
@@ -565,10 +592,12 @@ export class ConfigManager {
   findApiKeyByToken(token) {
     const candidate = String(token || '').trim();
     if (!candidate) return null;
-    const candBuf = Buffer.from(candidate, 'utf8');
+    const candHashBuf = Buffer.from(hashSecret(candidate), 'utf8');
     for (const record of this.config.apiKeys || []) {
-      const recBuf = Buffer.from(record.token, 'utf8');
-      if (candBuf.length === recBuf.length && crypto.timingSafeEqual(candBuf, recBuf)) {
+      const targetHash = record.tokenHash || (record.token ? hashSecret(record.token) : '');
+      if (!targetHash) continue;
+      const recBuf = Buffer.from(targetHash, 'utf8');
+      if (candHashBuf.length === recBuf.length && crypto.timingSafeEqual(candHashBuf, recBuf)) {
         record.lastUsedAt = new Date().toISOString();
         return record;
       }

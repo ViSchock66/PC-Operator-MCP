@@ -2,22 +2,25 @@ import { useEffect, useState } from 'preact/hooks';
 import {
   createApiKey,
   detectTunnel,
+  pruneUnusedOAuthClients,
   revokeAllSessions,
   revokeApiKey,
+  revokeOAuthClient,
   saveOAuthOrigins,
   saveServerConfig,
   saveTunnelConfig,
 } from '../api/endpoints';
-import type { AdminState, TunnelMode } from '../api/types';
-import { t } from '../i18n';
+import type { AdminState, OAuthClientSummary, TunnelMode } from '../api/types';
+import { languageSignal, t } from '../i18n';
 import { copyToClipboard } from '../lib/clipboard';
+import { formatRelativeTime } from '../lib/format';
 import { applyStateUpdate, stateSignal } from '../state/store';
 import { navigate, routeSignal, type ConnectionSubtab } from '../state/router';
 import { Button } from '../ui/Button';
 import { ContentDialog } from '../ui/ContentDialog';
 import { CopyValue } from '../ui/CopyValue';
 import { Select, TextField } from '../ui/FormControls';
-import { BrandIcon } from '../ui/Icon';
+import { BrandIcon, Icon } from '../ui/Icon';
 import { PageHeader } from '../ui/NavView';
 import { Expander, SettingsCard, SettingsGroup } from '../ui/Settings';
 import { InfoBar, StatusGlyph } from '../ui/Status';
@@ -388,8 +391,11 @@ function AuthSubtab({ state: s }: { state: AdminState }) {
   const [keyName, setKeyName] = useState('');
   const [createdKey, setCreatedKey] = useState<{ name: string; token: string } | null>(null);
   const [originsText, setOriginsText] = useState((s.auth.allowedRedirectOrigins || []).join('\n'));
+  const lang = languageSignal.value;
   const [confirmRegen, setConfirmRegen] = useState(false);
   const [confirmRevokeAll, setConfirmRevokeAll] = useState(false);
+  const [clearClientsOnRevokeAll, setClearClientsOnRevokeAll] = useState(false);
+  const [clientToDelete, setClientToDelete] = useState<OAuthClientSummary | null>(null);
   const [hydrated, setHydrated] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -448,8 +454,9 @@ function AuthSubtab({ state: s }: { state: AdminState }) {
   const handleRevokeAll = async () => {
     setBusy(true);
     try {
-      const res = await revokeAllSessions();
+      const res = await revokeAllSessions(clearClientsOnRevokeAll);
       applyStateUpdate(res.state);
+      setClearClientsOnRevokeAll(false);
       pushToast(t('connection.toastSessionsRevoked'));
     } catch (err) {
       pushToast(err instanceof Error ? err.message : String(err), 'error');
@@ -457,6 +464,41 @@ function AuthSubtab({ state: s }: { state: AdminState }) {
       setBusy(false);
     }
   };
+
+  const handleRevokeClient = async (clientId: string, removeClient: boolean) => {
+    setBusy(true);
+    try {
+      const res = await revokeOAuthClient(clientId, removeClient);
+      applyStateUpdate(res.state);
+      pushToast(t(removeClient ? 'connection.toastClientRemoved' : 'connection.toastClientRevoked'));
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : String(err), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handlePruneClients = async () => {
+    setBusy(true);
+    try {
+      const res = await pruneUnusedOAuthClients();
+      applyStateUpdate(res.state);
+      pushToast(
+        res.removedCount > 0
+          ? t('connection.toastClientsPruned', { count: res.removedCount })
+          : t('connection.toastClientsPrunedNone'),
+      );
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : String(err), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const oauthClients = s.auth.oauthClients || [];
+  const unusedClientsCount = oauthClients.filter(
+    (c) => !c.isStatic && c.accessTokenCount === 0 && c.refreshTokenCount === 0,
+  ).length;
 
   const handleCreateKey = async (e: Event) => {
     e.preventDefault();
@@ -599,6 +641,85 @@ function AuthSubtab({ state: s }: { state: AdminState }) {
         />
       </SettingsGroup>
 
+      <SettingsGroup
+        title={t('connection.oauthClientsGroup', { count: oauthClients.length })}
+        action={
+          unusedClientsCount > 0 ? (
+            <Button onClick={handlePruneClients} disabled={busy}>
+              {t('connection.pruneUnusedClientsBtn', { count: unusedClientsCount })}
+            </Button>
+          ) : undefined
+        }
+      >
+        {oauthClients.length === 0 ? (
+          <div class="rounded border border-stroke-card bg-card px-4 py-3 text-[13px] text-fg-3">
+            {t('connection.oauthClientsEmpty')}
+          </div>
+        ) : (
+          oauthClients.map((c) => {
+            const hasTokens = c.accessTokenCount + c.refreshTokenCount > 0;
+            const tokensLabel = hasTokens
+              ? t('connection.clientTokensActive', {
+                  access: c.accessTokenCount,
+                  refresh: c.refreshTokenCount,
+                })
+              : t('connection.clientNoTokens');
+            const extraUris = Math.max(0, (c.redirectUris?.length || 0) - 1);
+            return (
+              <div
+                key={c.clientId}
+                class="flex flex-col gap-2.5 rounded border border-stroke-card bg-card px-4 py-3 sm:flex-row sm:items-start sm:justify-between"
+              >
+                <div class="flex min-w-0 flex-1 items-start gap-3">
+                  <Icon name="plug_connected" size={20} class="mt-0.5 shrink-0 text-fg-2" />
+                  <div class="min-w-0 flex-1 space-y-1">
+                    <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-[14px] leading-5 text-fg">
+                      <span class="font-medium">{c.clientName}</span>
+                      {c.isStatic ? (
+                        <span class="rounded bg-card-hover px-1.5 py-0.5 text-[11px] font-medium text-fg-2">
+                          {t('connection.clientStaticBadge')}
+                        </span>
+                      ) : null}
+                      <span
+                        class={`text-[12px] ${hasTokens ? 'text-accent font-medium' : 'text-fg-3'}`}
+                      >
+                        {tokensLabel}
+                      </span>
+                      {c.lastUsedAt ? (
+                        <span class="text-[12px] text-fg-3">
+                          {`· ${t('connection.clientLastUsed', { time: formatRelativeTime(c.lastUsedAt, lang) })}`}
+                        </span>
+                      ) : null}
+                    </div>
+                    <div class="font-mono text-[12px] leading-4 text-fg-3 break-all select-all">
+                      {c.clientId}
+                    </div>
+                    {c.redirectUris?.[0] ? (
+                      <div class="font-mono text-[12px] leading-4 text-fg-3 break-all">
+                        {c.redirectUris[0]}
+                        {extraUris > 0 ? ` (+${extraUris})` : ''}
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+                <div class="flex shrink-0 items-center gap-2 self-end sm:self-center">
+                  {hasTokens ? (
+                    <Button onClick={() => handleRevokeClient(c.clientId, false)} disabled={busy}>
+                      {t('connection.revokeClientBtn')}
+                    </Button>
+                  ) : null}
+                  {!c.isStatic ? (
+                    <Button onClick={() => setClientToDelete(c)} disabled={busy}>
+                      {t('connection.deleteClientBtn')}
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+            );
+          })
+        )}
+      </SettingsGroup>
+
       <SettingsGroup title={t('connection.apiKeysGroup')}>
         {createdKey ? (
           <InfoBar
@@ -682,11 +803,41 @@ function AuthSubtab({ state: s }: { state: AdminState }) {
       <ContentDialog
         open={confirmRevokeAll}
         title={t('connection.revokeSessionsConfirmTitle')}
-        onClose={() => setConfirmRevokeAll(false)}
+        onClose={() => {
+          setConfirmRevokeAll(false);
+          setClearClientsOnRevokeAll(false);
+        }}
         onConfirm={handleRevokeAll}
         confirmLabel={t('common.revoke')}
       >
-        {t('connection.revokeSessionsConfirmBody')}
+        <div>{t('connection.revokeSessionsConfirmBody')}</div>
+        <label class="mt-3 flex items-center gap-2 text-[13px] text-fg cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={clearClientsOnRevokeAll}
+            onChange={(e) => setClearClientsOnRevokeAll((e.currentTarget as HTMLInputElement).checked)}
+            class="accent-accent cursor-pointer"
+          />
+          <span>{t('connection.revokeAllClearClientsLabel')}</span>
+        </label>
+      </ContentDialog>
+
+      <ContentDialog
+        open={Boolean(clientToDelete)}
+        title={t('connection.deleteClientConfirmTitle')}
+        onClose={() => setClientToDelete(null)}
+        onConfirm={() => {
+          if (clientToDelete) {
+            const id = clientToDelete.clientId;
+            setClientToDelete(null);
+            void handleRevokeClient(id, true);
+          }
+        }}
+        confirmLabel={t('connection.deleteClientBtn')}
+      >
+        {clientToDelete
+          ? t('connection.deleteClientConfirmBody', { name: clientToDelete.clientName })
+          : null}
       </ContentDialog>
     </div>
   );

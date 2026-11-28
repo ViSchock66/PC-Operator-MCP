@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { restartTunnel, startTunnel, stopTunnel } from '../api/endpoints';
+import { restartTunnel, startTunnel, stopTunnel, triggerLockdown } from '../api/endpoints';
 import { languageSignal, t } from '../i18n';
 import { baseName, formatClock, formatDurationHuman, formatHms } from '../lib/format';
 import { deriveTunnelStatus, modeLabelKey } from '../lib/status';
-import { logsSignal, stateSignal, tickSignal, uptimeSyncSignal } from '../state/store';
+import { navigate } from '../state/router';
+import { applyStateUpdate, logsSignal, stateSignal, tickSignal, uptimeSyncSignal } from '../state/store';
 import { Button, IconButton } from '../ui/Button';
+import { ContentDialog } from '../ui/ContentDialog';
 import { CopyValue } from '../ui/CopyValue';
 import { BrandIcon, Icon } from '../ui/Icon';
 import { PageHeader } from '../ui/NavView';
@@ -21,6 +23,9 @@ export function HomePage() {
   const lang = languageSignal.value;
   const now = tickSignal.value;
   const [busyTunnel, setBusyTunnel] = useState(false);
+  const [confirmLockdown, setConfirmLockdown] = useState(false);
+  const [lockdownClearClients, setLockdownClearClients] = useState(false);
+  const [busyLockdown, setBusyLockdown] = useState(false);
 
   // Actividad reciente: se queda pegada a lo más nuevo mientras la persona no haya subido
   // con el scroll (mismo criterio que la pestaña Actividad).
@@ -70,7 +75,21 @@ export function HomePage() {
     }
   };
 
-  const handleRestartTunnel = async () => {
+  const handleLockdown = async () => {
+    setBusyLockdown(true);
+    try {
+      const res = await triggerLockdown(lockdownClearClients);
+      applyStateUpdate(res.state);
+      setLockdownClearClients(false);
+      pushToast(t('home.toastLockdown'));
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : String(err), 'error');
+    } finally {
+      setBusyLockdown(false);
+    }
+  };
+
+    const handleRestartTunnel = async () => {
     setBusyTunnel(true);
     try {
       await restartTunnel();
@@ -202,6 +221,13 @@ export function HomePage() {
             disabled={busyTunnel || tun.status === 'stopped'}
             onClick={handleRestartTunnel}
           />
+          <Button
+            onClick={() => setConfirmLockdown(true)}
+            disabled={busyLockdown}
+            class="border-red-500/40 text-red-500 hover:bg-red-500/10"
+          >
+            {t('home.lockdownBtn')}
+          </Button>
         </div>
       </div>
 
@@ -222,11 +248,16 @@ export function HomePage() {
           title={t('home.pinTitle')}
           description={t('home.pinDesc')}
           action={
-            <CopyValue
-              value={s.auth.pin}
-              secret
-              toastMessage={t('home.pinCopied')}
-            />
+            <div class="flex items-center gap-2">
+              <CopyValue
+                value={s.auth.pin}
+                secret
+                toastMessage={t('home.pinCopied')}
+              />
+              <Button onClick={() => navigate('connection', 'auth')}>
+                {t('home.changePinBtn')}
+              </Button>
+            </div>
           }
         />
         <SettingsCard
@@ -323,6 +354,28 @@ export function HomePage() {
           )}
         </div>
       </SettingsGroup>
+
+      <ContentDialog
+        open={confirmLockdown}
+        title={t('home.lockdownConfirmTitle')}
+        onClose={() => {
+          setConfirmLockdown(false);
+          setLockdownClearClients(false);
+        }}
+        onConfirm={handleLockdown}
+        confirmLabel={t('home.lockdownConfirmAction')}
+      >
+        <div>{t('home.lockdownConfirmBody')}</div>
+        <label class="mt-3 flex items-center gap-2 text-[13px] text-fg cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={lockdownClearClients}
+            onChange={(e) => setLockdownClearClients((e.currentTarget as HTMLInputElement).checked)}
+            class="accent-accent cursor-pointer"
+          />
+          <span>{t('connection.revokeAllClearClientsLabel')}</span>
+        </label>
+      </ContentDialog>
     </div>
   );
 }

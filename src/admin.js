@@ -1,6 +1,7 @@
 import { execFile, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -134,6 +135,9 @@ export function createLocalAdminRouter({ configManager, authService, tunnelManag
 
   function deriveCookieSecret() {
     const cfg = configManager.get();
+    if (cfg.adminSessionSecret) {
+      return cfg.adminSessionSecret;
+    }
     return crypto
       .createHash('sha256')
       .update(`${cfg.pin}:${cfg.staticClient?.client_secret || ''}`)
@@ -279,6 +283,7 @@ export function createLocalAdminRouter({ configManager, authService, tunnelManag
         pin: cfg.pin,
         staticClient: { ...cfg.staticClient },
         activeSessions: authService.activeSessionCount(),
+        oauthClients: authService.listOAuthClients ? authService.listOAuthClients() : [],
         builtinProviders: BUILTIN_OAUTH_PROVIDERS,
         allowedRedirectOrigins: [...(cfg.oauth?.allowedRedirectOrigins || [])],
         apiKeys: configManager.listApiKeysMasked ? configManager.listApiKeysMasked() : []
@@ -356,7 +361,18 @@ export function createLocalAdminRouter({ configManager, authService, tunnelManag
   router.use(express.urlencoded({ extended: false }));
   router.use(express.json({ limit: '1mb' }));
 
-  router.post('/login', (req, res) => {
+  const adminLoginLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 15,
+    standardHeaders: true,
+    legacyHeaders: false,
+    handler: (_req, res) => {
+      tunnelManager?.log('warn', 'auth', 'Rate limit alcanzado en POST /admin/login.');
+      return res.status(429).type('text/plain').send('Demasiados intentos de inicio de sesión. Espera unos minutos.');
+    }
+  });
+
+  router.post('/login', adminLoginLimiter, (req, res) => {
     const submitted = String(req.body?.pin || '').trim();
     const submittedLang = req.body?.lang ? normalizeLanguage(req.body.lang) : null;
     const expected = configManager.get().pin;
@@ -376,6 +392,7 @@ export function createLocalAdminRouter({ configManager, authService, tunnelManag
       );
       return res.redirect('/admin');
     }
+    tunnelManager?.log('warn', 'auth', 'Intento fallido de inicio de sesión en /admin (PIN incorrecto).');
     const langParam = submittedLang ? `&lang=${encodeURIComponent(submittedLang)}` : '';
     return res.redirect(`/admin?error=invalid_pin${langParam}`);
   });
@@ -900,15 +917,84 @@ export function createLocalAdminRouter({ configManager, authService, tunnelManag
     return res.json({ ok: true, removed, pruned, state: buildFullState() });
   });
 
-  router.post('/api/auth/revoke-all', (_req, res) => {
-    authService.revokeAllTokens();
-    tunnelManager?.log('warn', 'auth', 'Todas las sesiones OAuth fueron revocadas.');
+  router.post('/api/auth/revoke-all', (req, res) => {
+    const clearClients = Boolean(req.body?.clearClients);
+    authService.revokeAllTokens({ clearDynamicClients: clearClients });
+    tunnelManager?.log(
+      'warn',
+      'auth',
+      clearClients
+        ? 'Todas las sesiones y clientes OAuth dinámicos fueron revocados.'
+        : 'Todas las sesiones OAuth fueron revocadas.'
+    );
     return res.json({ ok: true, state: buildFullState() });
+  });
+
+  router.post('/api/auth/clients/prune', (_req, res) => {
+    const result = authService.pruneUnusedClients();
+    if (result.removedCount > 0) {
+      tunnelManager?.log('info', 'auth', `Se limpiaron ${result.removedCount} cliente(s) OAuth inactivo(s).`);
+    }
+    return res.json({ ok: true, removedCount: result.removedCount, state: buildFullState() });
+  });
+
+  router.post('/api/auth/clients/:clientId/revoke', (req, res) => {
+    try {
+      const clientId = String(req.params.clientId || '').trim();
+      const removeClient = Boolean(req.body?.removeClient);
+      const result = authService.revokeClient(clientId, { removeClient });
+      tunnelManager?.log(
+        'warn',
+        'auth',
+        removeClient
+          ? `Cliente OAuth eliminado y revocado (${clientId}).`
+          : `Sesiones OAuth revocadas para cliente (${clientId}).`
+      );
+      return res.json({ ok: true, ...result, state: buildFullState() });
+    } catch (error) {
+      return res.status(400).json({ error: error.message });
+    }
   });
 
   router.post('/api/logs/clear', (_req, res) => {
     tunnelManager?.clearLogs();
     return res.json({ ok: true });
+  });
+
+  router.post('/api/lockdown', async (req, res) => {
+    try {
+      const clearClients = Boolean(req.body?.clearClients);
+      let stoppedTunnel = false;
+      if (tunnelManager && typeof tunnelManager.stop === 'function') {
+        await tunnelManager.stop();
+        stoppedTunnel = true;
+      }
+      authService.revokeAllTokens({ clearDynamicClients: clearClients });
+      let stoppedProcesses = 0;
+      if (processManager && typeof processManager.stopAll === 'function') {
+        stoppedProcesses = Number(processManager.stopAll() || 0);
+      }
+      if (configManager && typeof configManager.updateFullControlConfig === 'function') {
+        try {
+          configManager.updateFullControlConfig({ enabled: false });
+        } catch {
+          // Ignore if fullControl update unavailable.
+        }
+      }
+      tunnelManager?.log(
+        'warn',
+        'security',
+        `LOCKDOWN ejecutado: túnel detenido, sesiones OAuth revocadas${clearClients ? ' (incl. clientes dinámicos)' : ''}, ${stoppedProcesses} proceso(s) detenido(s).`
+      );
+      return res.json({
+        ok: true,
+        stoppedTunnel,
+        stoppedProcesses,
+        state: buildFullState()
+      });
+    } catch (error) {
+      return res.status(500).json({ error: error.message });
+    }
   });
 
   router.post('/api/daemon/shutdown', (_req, res) => {

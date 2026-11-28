@@ -13,7 +13,7 @@ Referencia interna de los módulos, flujos, persistencia y endpoints del servido
 | `src/index.js` | Punto de entrada sin túnel ni bandeja (`npm start`), parseo de CLI args y banner de arranque. |
 | `src/launcher.js` | Arranque completo del daemon (`npm run tunnel` / `Abrir-Panel.bat`): servidor + `TunnelManager` + `TrayCompanion`. |
 | `src/server.js` | App Express, allowlist CORS en `/mcp*`, endpoints `/mcp`, `/mcp/gemini`, `/mcp/gemini/:slot`, aislamiento por sesión, debounce SSE (`500 ms`) y montaje de `/admin` e `/internal/tray`. |
-| `src/auth.js` | Servidor OAuth 2.1 (discovery RFC 8414 + RFC 9728 PRM, DCR `/register`, consentimiento con PIN `/authorize`, `/token` con PKCE, TTL 30d, ventana de gracia de 60s en `refresh_token`) + verificación de API Keys `gp_key_*`. |
+| `src/auth.js` | Servidor OAuth 2.1 (discovery RFC 8414 + RFC 9728 PRM, DCR `/register`, consentimiento con PIN `/authorize`, `/token` con PKCE, TTL 6h + refresh 30d, ventana de gracia de 60s, tokens hasheados SHA-256 en `refresh_token`) + verificación de API Keys `gp_key_*`. |
 | `src/config.js` | `ConfigManager` con escritura atómica (`atomicWriteFileSync`), normalización de rutas/URLs, protección de carpetas prohibidas (`isProtectedWorkspacePath`), permisos, idioma UI y configuración de túnel/Operator/Full Control. |
 | `src/i18n.js` | Catálogo de internacionalización del servidor (`en` / `es`) para páginas de login/consentimiento OAuth y respuestas localizadas. |
 | `src/templates/loginPage.js` | Plantilla HTML del formulario de login con PIN para `/admin`. |
@@ -24,7 +24,7 @@ Referencia interna de los módulos, flujos, persistencia y endpoints del servido
 | `src/handoff.js` | `HandoffManager` (v2): rastros automáticos particionados por `(sessionKey, activeWorkspace)`, redacción de secretos (`redactSecrets`), checkpoints explícitos, desambiguación segura (`needsSelection`) y generación de prompts de relevo. |
 | `src/processManager.js` | Gestor de demonios/consolas persistentes bajo el switch **Modo Control Total** (TTL con auto-expiración, límite de 10 procesos activos / 256 KB buffer y `taskkill /T /F` en Windows). |
 | `src/operatorBridge.js` | `OperatorBridgePool`: mantiene una instancia `stdio` aislada del complemento [`antigravity-operator`](https://github.com/ViSchock66/antigravity-operator) por `sessionKey` (`AG_OPERATOR_SESSION_KEY`), compartiendo caché de schemas de tools. |
-| `src/skills.js` | `SkillCatalog`: descubre y sirve archivos `SKILL.md` (prioridad: `workspace` → `bundled` (`skills/` del repo) → `builtin` → `operator` → `~/.gemini/config/skills`). |
+| `src/skills.js` | `SkillCatalog`: descubre y sirve archivos `SKILL.md` (prioridad: `bundled` (`skills/` del repo) → `builtin` → `operator` → `~/.gemini/config/skills` → `workspace`). |
 | `src/tunnel.js` | `TunnelManager`: ciclo de vida de Tailscale Funnel, Cloudflare Named/Quick o modo local, detección de binarios, logs en anillo y bus SSE. |
 | `src/admin.js` | Router estrictamente local (`127.0.0.1`, bloquea cabeceras `X-Forwarded-*`/`CF-*`) con bloqueo `404` de `/admin/assets/index.html` y assets inexistentes, autenticación por cookie HMAC, API JSON/SSE y router interno `/internal/tray`. |
 | `src/tray.js` | Compilación bajo demanda (`.NET csc.exe`) y ejecución de `panel/tray/pc-operator-tray.exe`. |
@@ -67,7 +67,7 @@ Todos los archivos JSON se escriben de forma atómica (`tmp` + `rename`, con fal
 | Archivo | Contenido |
 |---|---|
 | `data/config.json` | Puerto, PIN, cliente OAuth estático, API keys (hashes/metadatos), workspaces autorizados, permisos (`filterSensitiveEnv`, `envAllowlist`, `envBlocklist`), idioma UI, configuración del túnel, ruta de Operator y estado de `fullControl`. |
-| `data/auth-state.json` | Clientes DCR registrados, `access_token` / `refresh_token` activos y ventana de gracia de refresh (60 s). |
+| `data/auth-state.json` | Clientes DCR registrados y hashes SHA-256 de `access_token` / `refresh_token` activos (ventana de gracia de refresh 60 s en memoria). |
 | `data/handoffs.json` | Esquema v2: `trails` (mapa por `trailKey = "<sessionKey>::<sha1(workspace)[0..8]>"`, máx. 30) y `checkpoints` (máx. 25), con secretos redactados. |
 | `data/runtime.json` | Estado de ejecución del túnel/daemon actual escrito por `TunnelManager`. |
 

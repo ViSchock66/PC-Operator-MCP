@@ -95,8 +95,27 @@ export const revokeApiKey = (id: string) =>
     method: 'DELETE',
   });
 
-export const revokeAllSessions = () =>
-  api<StateResponse>('/admin/api/auth/revoke-all', { method: 'POST', body: {} });
+export const revokeAllSessions = (clearClients = false) =>
+  api<StateResponse>('/admin/api/auth/revoke-all', { method: 'POST', body: { clearClients } });
+
+export const revokeOAuthClient = (clientId: string, removeClient = false) =>
+  api<{
+    ok: boolean;
+    clientId: string;
+    revokedAccessTokens: number;
+    revokedRefreshTokens: number;
+    removedClient: boolean;
+    state: AdminState;
+  }>(`/admin/api/auth/clients/${encodeURIComponent(clientId)}/revoke`, {
+    method: 'POST',
+    body: { removeClient },
+  });
+
+export const pruneUnusedOAuthClients = () =>
+  api<{ ok: boolean; removedCount: number; state: AdminState }>('/admin/api/auth/clients/prune', {
+    method: 'POST',
+    body: {},
+  });
 
 export const saveOperatorConfig = (payload: {
   enabled: boolean;
@@ -224,6 +243,12 @@ export const deleteHandoff = (payload: {
 
 export const clearLogs = () =>
   api<{ ok: boolean }>('/admin/api/logs/clear', { method: 'POST', body: {} });
+
+export const triggerLockdown = (clearClients = false) =>
+  api<{ ok: boolean; stoppedTunnel: boolean; stoppedProcesses: number; state: AdminState }>(
+    '/admin/api/lockdown',
+    { method: 'POST', body: { clearClients } },
+  );
 
 export const shutdownDaemon = () =>
   api<{ ok: boolean }>('/admin/api/daemon/shutdown', { method: 'POST', body: {} });

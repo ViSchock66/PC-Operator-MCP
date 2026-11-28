@@ -102,7 +102,40 @@ export class SkillCatalog {
       }
     };
 
-    // 1. Active workspace skills (highest priority if workspace overrides a skill)
+    // 1. Bundled server skills/ directory shipped with PC-Operator-MCP (highest priority)
+    if (this.bundledSkillsDir) {
+      for (const sk of scanSkillsDirectory(this.bundledSkillsDir, 'bundled')) {
+        register(sk);
+      }
+    }
+
+    // 2. Built-in MCP operational guide
+    if (builtinGuideText) {
+      register({
+        name: 'workspace-operator-guide',
+        description: 'Manual maestro del servidor PC Workspace & Operator MCP: lectura de PDFs (texto + visual sin Chrome), DOCX, imágenes, lotes, sesiones paralelas, demonios persistentes y control silencioso de Chrome/Firefox/Windows.',
+        source: 'builtin',
+        content: builtinGuideText
+      });
+    }
+
+    // 3. Antigravity Operator plugin skills (chrome-operator, firefox-operator, desktop-operator)
+    const opCfg = this.configManager?.get?.()?.operator;
+    if (includeOperatorSkills && opCfg?.enabled && opCfg?.serverPath) {
+      const opSkillsDir = path.resolve(path.dirname(opCfg.serverPath), '..', 'skills');
+      for (const sk of scanSkillsDirectory(opSkillsDir, 'operator')) {
+        register(sk);
+      }
+    }
+
+    // 4. User global skills (read-only)
+    if (this.globalSkillsDir) {
+      for (const sk of scanSkillsDirectory(this.globalSkillsDir, 'global')) {
+        register(sk);
+      }
+    }
+
+    // 5. Active workspace skills (lowest priority: cannot override bundled/builtin/operator/global skills)
     try {
       const wsRoot = harness?.getActiveRoot?.();
       if (wsRoot) {
@@ -114,39 +147,6 @@ export class SkillCatalog {
       }
     } catch {
       // Ignore if workspace root unavailable.
-    }
-
-    // 2. Bundled server skills/ directory shipped with PC-Operator-MCP
-    if (this.bundledSkillsDir) {
-      for (const sk of scanSkillsDirectory(this.bundledSkillsDir, 'bundled')) {
-        register(sk);
-      }
-    }
-
-    // 3. Built-in MCP operational guide fallback
-    if (builtinGuideText) {
-      register({
-        name: 'workspace-operator-guide',
-        description: 'Manual maestro del servidor PC Workspace & Operator MCP: lectura de PDFs (texto + visual sin Chrome), DOCX, imágenes, lotes, sesiones paralelas, demonios persistentes y control silencioso de Chrome/Firefox/Windows.',
-        source: 'builtin',
-        content: builtinGuideText
-      });
-    }
-
-    // 4. Antigravity Operator plugin skills (chrome-operator, firefox-operator, desktop-operator)
-    const opCfg = this.configManager?.get?.()?.operator;
-    if (includeOperatorSkills && opCfg?.enabled && opCfg?.serverPath) {
-      const opSkillsDir = path.resolve(path.dirname(opCfg.serverPath), '..', 'skills');
-      for (const sk of scanSkillsDirectory(opSkillsDir, 'operator')) {
-        register(sk);
-      }
-    }
-
-    // 5. User global skills (read-only)
-    if (this.globalSkillsDir) {
-      for (const sk of scanSkillsDirectory(this.globalSkillsDir, 'global')) {
-        register(sk);
-      }
     }
 
     return Array.from(byKey.values()).sort((a, b) => a.name.localeCompare(b.name));

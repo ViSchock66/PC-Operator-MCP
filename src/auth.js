@@ -23,8 +23,18 @@ import { renderConsentPage } from './templates/consentPage.js';
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 const CLIENT_IDLE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_DYNAMIC_CLIENTS = 500;
-const DEFAULT_ACCESS_TOKEN_TTL_SEC = 30 * 24 * 60 * 60;
+const DEFAULT_ACCESS_TOKEN_TTL_SEC = 6 * 60 * 60;
 const REFRESH_GRACE_WINDOW_MS = 60 * 1000;
+const MAX_CONFIRM_PIN_ATTEMPTS = 5;
+const TOKEN_HASH_PREFIX = 'sha256:';
+
+function hashTokenKey(token) {
+  const raw = String(token || '');
+  if (raw.startsWith(TOKEN_HASH_PREFIX) && /^sha256:[0-9a-f]{64}$/i.test(raw)) {
+    return raw.toLowerCase();
+  }
+  return `${TOKEN_HASH_PREFIX}${crypto.createHash('sha256').update(raw, 'utf8').digest('hex')}`;
+}
 
 function resolveAccessTokenTtlSec() {
   const raw = process.env.MCP_ACCESS_TOKEN_TTL_SEC;
@@ -229,7 +239,27 @@ export class McpOAuthService {
         data = { clients: {}, accessTokens: {}, refreshTokens: {} };
       }
     }
+    let migrated = false;
+    const migrateMap = (mapObj) => {
+      const next = {};
+      for (const [key, info] of Object.entries(mapObj || {})) {
+        if (!info) continue;
+        const hashedKey = hashTokenKey(key);
+        if (hashedKey !== key) migrated = true;
+        next[hashedKey] = info;
+      }
+      return next;
+    };
+    data.accessTokens = migrateMap(data.accessTokens);
+    data.refreshTokens = migrateMap(data.refreshTokens);
     this.#pruneExpired(data);
+    if (migrated && fs.existsSync(this.stateFile)) {
+      try {
+        atomicWriteFileSync(this.stateFile, JSON.stringify(data, null, 2));
+      } catch {
+        // Ignore write error during migration; in-memory state is already hashed.
+      }
+    }
     return data;
   }
 
@@ -343,13 +373,14 @@ export class McpOAuthService {
       };
     }
 
-    const record = this.state.accessTokens[token];
+    const tokenKey = hashTokenKey(token);
+    const record = this.state.accessTokens[tokenKey];
     if (!record) {
       throw new InvalidTokenError('Token inválido o revocado.');
     }
     const nowSec = Math.floor(Date.now() / 1000);
     if (record.expiresAt <= nowSec) {
-      delete this.state.accessTokens[token];
+      delete this.state.accessTokens[tokenKey];
       this.#saveState();
       throw new InvalidTokenError('Token expirado.');
     }
@@ -383,13 +414,179 @@ export class McpOAuthService {
     };
   }
 
-  revokeAllTokens() {
+  revokeAllTokens({ clearDynamicClients = false } = {}) {
     this.state.accessTokens = {};
     this.state.refreshTokens = {};
+    if (clearDynamicClients) {
+      this.state.clients = {};
+    }
     this.authCodes.clear();
     this.pendingAuths.clear();
     this.recentRefreshRotations.clear();
     this.#saveState();
+  }
+
+  listOAuthClients() {
+    this.#pruneExpired();
+    const staticClient = this.getStaticClient();
+    const tokenStats = new Map();
+
+    const ensureStats = (clientId) => {
+      if (!tokenStats.has(clientId)) {
+        tokenStats.set(clientId, {
+          accessTokenCount: 0,
+          refreshTokenCount: 0,
+          maxExpiresAt: 0,
+          clientName: '',
+          isGemini: false
+        });
+      }
+      return tokenStats.get(clientId);
+    };
+
+    for (const info of Object.values(this.state.accessTokens)) {
+      if (!info?.clientId) continue;
+      const st = ensureStats(info.clientId);
+      st.accessTokenCount += 1;
+      if (Number(info.expiresAt) > st.maxExpiresAt) st.maxExpiresAt = Number(info.expiresAt);
+      if (info.clientName && !st.clientName) st.clientName = info.clientName;
+      if (info.isGemini) st.isGemini = true;
+    }
+
+    for (const info of Object.values(this.state.refreshTokens)) {
+      if (!info?.clientId) continue;
+      const st = ensureStats(info.clientId);
+      st.refreshTokenCount += 1;
+      if (Number(info.expiresAt) > st.maxExpiresAt) st.maxExpiresAt = Number(info.expiresAt);
+      if (info.clientName && !st.clientName) st.clientName = info.clientName;
+      if (info.isGemini) st.isGemini = true;
+    }
+
+    const allClientIds = new Set([
+      ...Object.keys(this.state.clients || {}),
+      ...tokenStats.keys()
+    ]);
+
+    const items = [];
+    for (const clientId of allClientIds) {
+      const isStatic = clientId === staticClient.client_id;
+      const client = isStatic ? staticClient : this.state.clients[clientId];
+      const st = tokenStats.get(clientId) || {
+        accessTokenCount: 0,
+        refreshTokenCount: 0,
+        maxExpiresAt: 0,
+        clientName: '',
+        isGemini: false
+      };
+      const redirectUris = Array.isArray(client?.redirect_uris) ? [...client.redirect_uris] : [];
+      let clientName = client?.client_name || st.clientName || '';
+      if (!clientName || clientName === clientId) {
+        if (redirectUris[0]) {
+          clientName = inferProviderLabelFromUri(redirectUris[0]);
+        } else if (isStatic) {
+          clientName = staticClient.client_name || 'Static OAuth Client';
+        } else {
+          clientName = clientId;
+        }
+      }
+      const isGemini = Boolean(
+        st.isGemini ||
+        client?._isGemini ||
+        redirectUris.some(isGoogleRedirectUri)
+      );
+      const lastUsedMs = Number(client?._lastUsedAt || 0);
+      const issuedAtSec = Number(client?.client_id_issued_at || 0);
+      items.push({
+        clientId,
+        clientName,
+        isStatic,
+        isGemini,
+        redirectUris,
+        accessTokenCount: st.accessTokenCount,
+        refreshTokenCount: st.refreshTokenCount,
+        lastUsedAt: lastUsedMs > 0 ? new Date(lastUsedMs).toISOString() : null,
+        issuedAt: issuedAtSec > 0 ? new Date(issuedAtSec * 1000).toISOString() : null,
+        nextExpiryAt: st.maxExpiresAt > 0 ? new Date(st.maxExpiresAt * 1000).toISOString() : null
+      });
+    }
+
+    items.sort((a, b) => {
+      const activeA = a.accessTokenCount + a.refreshTokenCount;
+      const activeB = b.accessTokenCount + b.refreshTokenCount;
+      if (activeA !== activeB) return activeB - activeA;
+      const timeA = a.lastUsedAt ? Date.parse(a.lastUsedAt) : 0;
+      const timeB = b.lastUsedAt ? Date.parse(b.lastUsedAt) : 0;
+      if (timeA !== timeB) return timeB - timeA;
+      return a.clientName.localeCompare(b.clientName);
+    });
+
+    return items;
+  }
+
+  revokeClient(clientId, { removeClient = false } = {}) {
+    const cleanId = String(clientId || '').trim();
+    if (!cleanId) {
+      throw new Error('clientId requerido.');
+    }
+    const staticClient = this.getStaticClient();
+    const isStatic = cleanId === staticClient.client_id;
+    let revokedAccessTokens = 0;
+    let revokedRefreshTokens = 0;
+
+    for (const [token, info] of Object.entries(this.state.accessTokens)) {
+      if (info?.clientId === cleanId) {
+        delete this.state.accessTokens[token];
+        revokedAccessTokens += 1;
+      }
+    }
+    for (const [token, info] of Object.entries(this.state.refreshTokens)) {
+      if (info?.clientId === cleanId) {
+        delete this.state.refreshTokens[token];
+        revokedRefreshTokens += 1;
+      }
+    }
+    for (const [code, info] of this.authCodes.entries()) {
+      if (info?.clientId === cleanId) this.authCodes.delete(code);
+    }
+    for (const [reqId, info] of this.pendingAuths.entries()) {
+      if (info?.clientId === cleanId) this.pendingAuths.delete(reqId);
+    }
+    for (const [oldTok, entry] of this.recentRefreshRotations.entries()) {
+      if (entry?.clientId === cleanId) this.recentRefreshRotations.delete(oldTok);
+    }
+
+    let removedClient = false;
+    if (removeClient && !isStatic && this.state.clients[cleanId]) {
+      delete this.state.clients[cleanId];
+      removedClient = true;
+    }
+
+    this.#saveState();
+    return {
+      clientId: cleanId,
+      revokedAccessTokens,
+      revokedRefreshTokens,
+      removedClient
+    };
+  }
+
+  pruneUnusedClients() {
+    this.#pruneExpired();
+    const clientsWithTokens = new Set([
+      ...Object.values(this.state.accessTokens).map((t) => t?.clientId).filter(Boolean),
+      ...Object.values(this.state.refreshTokens).map((t) => t?.clientId).filter(Boolean)
+    ]);
+    let removedCount = 0;
+    for (const clientId of Object.keys(this.state.clients || {})) {
+      if (!clientsWithTokens.has(clientId)) {
+        delete this.state.clients[clientId];
+        removedCount += 1;
+      }
+    }
+    if (removedCount > 0) {
+      this.#saveState();
+    }
+    return { removedCount };
   }
 
   activeSessionCount() {
@@ -407,7 +604,7 @@ export class McpOAuthService {
     const accessToken = crypto.randomBytes(32).toString('base64url');
     const accessTtl = resolveAccessTokenTtlSec();
 
-    this.state.accessTokens[accessToken] = {
+    this.state.accessTokens[hashTokenKey(accessToken)] = {
       clientId,
       clientName: clientName || clientId,
       scopes,
@@ -426,7 +623,7 @@ export class McpOAuthService {
     if (includeRefresh) {
       const refreshToken = crypto.randomBytes(32).toString('base64url');
       const refreshTtl = Math.max(30 * 24 * 60 * 60, accessTtl * 2);
-      this.state.refreshTokens[refreshToken] = {
+      this.state.refreshTokens[hashTokenKey(refreshToken)] = {
         clientId,
         clientName: clientName || clientId,
         scopes,
@@ -510,7 +707,14 @@ export class McpOAuthService {
     router.options('/.well-known/openid-configuration', metadataCors);
     router.get('/.well-known/openid-configuration', metadataCors, sendAuthServerMetadata);
 
-    router.use('/register', clientRegistrationHandler({ clientsStore: this.clientsStore }));
+    const registerLimiter = rateLimit({
+      windowMs: 15 * 60 * 1000,
+      max: 20,
+      standardHeaders: true,
+      legacyHeaders: false,
+      message: new TooManyRequestsError('Demasiados registros de clientes OAuth. Intenta más tarde.').toResponseObject()
+    });
+    router.use('/register', registerLimiter, clientRegistrationHandler({ clientsStore: this.clientsStore }));
 
     const authLimiter = rateLimit({
       windowMs: 15 * 60 * 1000,
@@ -571,6 +775,7 @@ export class McpOAuthService {
         scopes: scope ? String(scope).split(/\s+/).filter(Boolean) : ['mcp:tools'],
         state: state ? String(state) : undefined,
         resource: resource ? String(resource) : undefined,
+        failedAttempts: 0,
         expiresAt: Date.now() + 10 * 60 * 1000
       });
 
@@ -589,7 +794,15 @@ export class McpOAuthService {
       );
     });
 
-    router.post('/authorize/confirm', authLimiter, express.urlencoded({ extended: false }), (req, res) => {
+    const confirmLimiter = rateLimit({
+      windowMs: 15 * 60 * 1000,
+      max: 10,
+      standardHeaders: true,
+      legacyHeaders: false,
+      message: new TooManyRequestsError('Demasiados intentos de confirmación con PIN. Intenta más tarde.').toResponseObject()
+    });
+
+    router.post('/authorize/confirm', confirmLimiter, express.urlencoded({ extended: false }), (req, res) => {
       res.setHeader('Cache-Control', 'no-store');
       const { request_id, pin, decision, lang } = req.body || {};
       const effectiveLang = normalizeLanguage(lang || this.configManager.get().ui?.language);
@@ -611,6 +824,16 @@ export class McpOAuthService {
 
       const expectedPin = this.configManager.get().pin;
       if (!timingSafeMatch(String(pin || '').trim(), expectedPin)) {
+        pending.failedAttempts = (pending.failedAttempts || 0) + 1;
+        this.logger(
+          'warn',
+          'auth',
+          `PIN incorrecto en /authorize/confirm para ${pending.clientName || pending.clientId} (intento ${pending.failedAttempts}/${MAX_CONFIRM_PIN_ATTEMPTS}).`
+        );
+        if (pending.failedAttempts >= MAX_CONFIRM_PIN_ATTEMPTS) {
+          this.pendingAuths.delete(String(request_id));
+          return res.status(403).type('text/plain').send(consentMsgs.expired);
+        }
         const client = this.getClient(pending.clientId) || { client_id: pending.clientId };
         return res.status(403).type('html').send(
           this.#renderConsentPage({
@@ -713,10 +936,11 @@ export class McpOAuthService {
             }
           }
 
-          const existing = this.state.refreshTokens[refreshToken];
+          const refreshKey = hashTokenKey(refreshToken);
+          const existing = this.state.refreshTokens[refreshKey];
           const nowSec = Math.floor(nowMs / 1000);
           if (!existing) {
-            const recent = this.recentRefreshRotations.get(refreshToken);
+            const recent = this.recentRefreshRotations.get(refreshKey);
             if (recent && recent.expiresAt > nowMs) {
               if (recent.clientId !== client.client_id) {
                 throw new InvalidGrantError('El refresh_token no pertenece a este cliente.');
@@ -726,14 +950,14 @@ export class McpOAuthService {
             throw new InvalidGrantError('refresh_token inválido o expirado.');
           }
           if (existing.expiresAt <= nowSec) {
-            delete this.state.refreshTokens[refreshToken];
+            delete this.state.refreshTokens[refreshKey];
             this.#saveState();
             throw new InvalidGrantError('refresh_token inválido o expirado.');
           }
           if (existing.clientId !== client.client_id) {
             throw new InvalidGrantError('El refresh_token no pertenece a este cliente.');
           }
-          delete this.state.refreshTokens[refreshToken];
+          delete this.state.refreshTokens[refreshKey];
           const tokens = this.#issueTokenPair({
             clientId: client.client_id,
             clientName: existing.clientName,
@@ -741,7 +965,7 @@ export class McpOAuthService {
             resource: req.body?.resource ? String(req.body.resource) : existing.resource,
             isGemini: Boolean(existing.isGemini || this.#isClientGemini(client))
           });
-          this.recentRefreshRotations.set(refreshToken, {
+          this.recentRefreshRotations.set(refreshKey, {
             clientId: client.client_id,
             tokens,
             expiresAt: nowMs + REFRESH_GRACE_WINDOW_MS
@@ -792,14 +1016,15 @@ export class McpOAuthService {
         return res.status(400).json(new InvalidClientError('Cliente inválido.').toResponseObject());
       }
       const token = String(req.body?.token || '');
-      if (this.state.accessTokens[token]?.clientId === client.client_id) {
-        delete this.state.accessTokens[token];
+      const tokenKey = hashTokenKey(token);
+      if (this.state.accessTokens[tokenKey]?.clientId === client.client_id) {
+        delete this.state.accessTokens[tokenKey];
       }
-      if (this.state.refreshTokens[token]?.clientId === client.client_id) {
-        delete this.state.refreshTokens[token];
+      if (this.state.refreshTokens[tokenKey]?.clientId === client.client_id) {
+        delete this.state.refreshTokens[tokenKey];
       }
-      if (this.recentRefreshRotations.get(token)?.clientId === client.client_id) {
-        this.recentRefreshRotations.delete(token);
+      if (this.recentRefreshRotations.get(tokenKey)?.clientId === client.client_id) {
+        this.recentRefreshRotations.delete(tokenKey);
       }
       for (const [oldTok, entry] of this.recentRefreshRotations.entries()) {
         if (

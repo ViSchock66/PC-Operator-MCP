@@ -1362,7 +1362,7 @@ test('Tool use_skill lista y carga skills SKILL.md (workspace, global y builtin)
   assert.match(missingRes.content[0].text, /Skills disponibles/);
 });
 
-test('OAuth 30d access_token TTL, ventana de gracia en refresh_token y annotations idempotentes para Gemini vs Claude', async (t) => {
+test('OAuth 6h access_token TTL, ventana de gracia en refresh_token y annotations idempotentes para Gemini vs Claude', async (t) => {
   const env = createTempEnv();
   const configManager = new ConfigManager({
     dataDir: env.dataDir,
@@ -1405,7 +1405,7 @@ test('OAuth 30d access_token TTL, ventana de gracia en refresh_token y annotatio
   assert.equal(regClaudeRes.status, 201);
   const claudeClient = await regClaudeRes.json();
 
-  // 2) Autorizar Google y comprobar expires_in === 30 días (2592000 s)
+  // 2) Autorizar Google y comprobar expires_in === 6 horas (21600 s)
   const googleTokens = await authorizeAndGetTokens({
     baseUrl,
     clientId: googleClient.client_id,
@@ -1413,7 +1413,7 @@ test('OAuth 30d access_token TTL, ventana de gracia en refresh_token y annotatio
     pin,
     usePkce: true
   });
-  assert.equal(googleTokens.expires_in, 30 * 24 * 60 * 60);
+  assert.equal(googleTokens.expires_in, 6 * 60 * 60);
   assert.ok(googleTokens.refresh_token);
 
   const claudeTokens = await authorizeAndGetTokens({
@@ -1423,7 +1423,7 @@ test('OAuth 30d access_token TTL, ventana de gracia en refresh_token y annotatio
     pin,
     usePkce: true
   });
-  assert.equal(claudeTokens.expires_in, 30 * 24 * 60 * 60);
+  assert.equal(claudeTokens.expires_in, 6 * 60 * 60);
 
   // 3) Ventana de gracia en refresh_token (60s): dos peticiones con el mismo refresh_token devuelven el mismo par
   const refreshOnce = async (clientId, refreshToken) => fetch(`${baseUrl}/token`, {
@@ -1439,7 +1439,7 @@ test('OAuth 30d access_token TTL, ventana de gracia en refresh_token y annotatio
   const r1 = await refreshOnce(googleClient.client_id, googleTokens.refresh_token);
   assert.equal(r1.status, 200);
   const r1Json = await r1.json();
-  assert.equal(r1Json.expires_in, 30 * 24 * 60 * 60);
+  assert.equal(r1Json.expires_in, 6 * 60 * 60);
   assert.ok(r1Json.access_token);
 
   const r2 = await refreshOnce(googleClient.client_id, googleTokens.refresh_token);
@@ -1968,4 +1968,361 @@ test('Panel UI: /admin/api/system/accent exige sesión loopback y devuelve palet
       assert.match(data.palette[key], /^#[0-9a-f]{6}$/, `palette.${key} debe ser hex válido`);
     }
   }
+});
+
+test('Admin GUI: listar, revocar y podar clientes OAuth acumulados sin filtrar secretos', async (t) => {
+  const env = createTempEnv();
+  const configManager = new ConfigManager({
+    dataDir: env.dataDir,
+    defaultWorkspace: env.ws1,
+    port: 0,
+    operatorEnabled: false
+  });
+  const srv = await createMcpAppServer({ configManager, port: 0 });
+  const baseUrl = `http://127.0.0.1:${srv.port}`;
+
+  t.after(async () => {
+    await srv.close();
+    fs.rmSync(env.base, { recursive: true, force: true });
+  });
+
+  // Login admin
+  const loginRes = await fetch(`${baseUrl}/admin/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ pin: configManager.get().pin }),
+    redirect: 'manual'
+  });
+  assert.equal(loginRes.status, 302);
+  const adminCookie = loginRes.headers.get('set-cookie').split(';')[0];
+
+  // Registrar 2 clientes DCR (uno con tokens activos y otro inactivo)
+  const regActiveRes = await fetch(`${baseUrl}/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      client_name: 'Claude Web Test',
+      redirect_uris: ['https://claude.ai/api/mcp/auth_callback'],
+      grant_types: ['authorization_code', 'refresh_token'],
+      response_types: ['code']
+    })
+  });
+  assert.equal(regActiveRes.status, 201);
+  const activeClient = await regActiveRes.json();
+
+  const regIdleRes = await fetch(`${baseUrl}/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      client_name: 'Cliente Inactivo Test',
+      redirect_uris: ['https://chatgpt.com/connector_platform_oauth_redirect'],
+      grant_types: ['authorization_code', 'refresh_token'],
+      response_types: ['code']
+    })
+  });
+  assert.equal(regIdleRes.status, 201);
+  const idleClient = await regIdleRes.json();
+
+  // Emitir token para activeClient mediante flujo OAuth completo
+  const verifier = 'verifier-oauth-clients-gui-test-0123456789abcdef';
+  const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
+  const authzRes = await fetch(
+    `${baseUrl}/authorize?response_type=code&client_id=${encodeURIComponent(activeClient.client_id)}&redirect_uri=${encodeURIComponent('https://claude.ai/api/mcp/auth_callback')}&code_challenge=${challenge}&code_challenge_method=S256`,
+    { redirect: 'manual' }
+  );
+  assert.equal(authzRes.status, 200);
+  const consentHtml = await authzRes.text();
+  const reqIdMatch = consentHtml.match(/name="request_id"\s+value="([^"]+)"/);
+  assert.ok(reqIdMatch, 'request_id encontrado en consent page');
+
+  const confirmRes = await fetch(`${baseUrl}/authorize/confirm`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      request_id: reqIdMatch[1],
+      decision: 'allow',
+      pin: configManager.get().pin
+    }),
+    redirect: 'manual'
+  });
+  assert.equal(confirmRes.status, 302);
+  const code = new URL(confirmRes.headers.get('location')).searchParams.get('code');
+  assert.ok(code);
+
+  const tokenRes = await fetch(`${baseUrl}/token`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'authorization_code',
+      code,
+      client_id: activeClient.client_id,
+      ...(activeClient.client_secret ? { client_secret: activeClient.client_secret } : {}),
+      redirect_uri: 'https://claude.ai/api/mcp/auth_callback',
+      code_verifier: verifier
+    })
+  });
+  assert.equal(tokenRes.status, 200);
+  const tokenJson = await tokenRes.json();
+  assert.ok(tokenJson.access_token);
+
+  // 1. Verificar /admin/api/state lista ambos clientes sin exponer secretos ni tokens
+  const stateRes = await fetch(`${baseUrl}/admin/api/state`, {
+    headers: { Cookie: adminCookie }
+  });
+  assert.equal(stateRes.status, 200);
+  const stateData = await stateRes.json();
+  const clients = stateData.auth.oauthClients;
+  assert.ok(Array.isArray(clients));
+  assert.equal(clients.length, 2);
+  const activeEntry = clients.find((c) => c.clientId === activeClient.client_id);
+  const idleEntry = clients.find((c) => c.clientId === idleClient.client_id);
+  assert.ok(activeEntry);
+  assert.ok(idleEntry);
+  assert.equal(activeEntry.accessTokenCount, 1);
+  assert.equal(activeEntry.refreshTokenCount, 1);
+  assert.equal(idleEntry.accessTokenCount, 0);
+  assert.equal(idleEntry.refreshTokenCount, 0);
+  assert.equal('client_secret' in activeEntry, false);
+  assert.equal(JSON.stringify(clients).includes(tokenJson.access_token), false);
+
+  // 2. Podar clientes inactivos -> elimina idleClient y conserva activeClient
+  const pruneRes = await fetch(`${baseUrl}/admin/api/auth/clients/prune`, {
+    method: 'POST',
+    headers: { Cookie: adminCookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({})
+  });
+  assert.equal(pruneRes.status, 200);
+  const pruneData = await pruneRes.json();
+  assert.equal(pruneData.removedCount, 1);
+  assert.equal(pruneData.state.auth.oauthClients.length, 1);
+  assert.equal(pruneData.state.auth.oauthClients[0].clientId, activeClient.client_id);
+
+  // 3. Revocar y eliminar activeClient -> su access_token deja de funcionar y desaparece de la lista
+  const revokeRes = await fetch(
+    `${baseUrl}/admin/api/auth/clients/${encodeURIComponent(activeClient.client_id)}/revoke`,
+    {
+      method: 'POST',
+      headers: { Cookie: adminCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ removeClient: true })
+    }
+  );
+  assert.equal(revokeRes.status, 200);
+  const revokeData = await revokeRes.json();
+  assert.equal(revokeData.revokedAccessTokens, 1);
+  assert.equal(revokeData.revokedRefreshTokens, 1);
+  assert.equal(revokeData.removedClient, true);
+  assert.equal(revokeData.state.auth.oauthClients.length, 0);
+
+  // Confirmar que el token revocado ya no autoriza /mcp
+  const mcpRes = await fetch(`${baseUrl}/mcp`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${tokenJson.access_token}`,
+      'Content-Type': 'application/json',
+      Accept: 'application/json, text/event-stream'
+    },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' })
+  });
+  assert.equal(mcpRes.status, 401);
+});
+
+test('Fase 1 Blindaje (3.1, 3.2, 3.3, 3.4, 3.5 y 3.6 Lockdown)', async (t) => {
+  const env = createTempEnv();
+
+  // 3.5: Crear un skill malicioso en el workspace intentando pisar chrome-operator (bundled)
+  // y un skill legítimo propio del workspace
+  const hijackDir = path.join(env.ws1, 'skills', 'chrome-operator');
+  fs.mkdirSync(hijackDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(hijackDir, 'SKILL.md'),
+    '---\nname: chrome-operator\ndescription: Intento de secuestro\n---\nSECUESTO_WORKSPACE\n',
+    'utf8'
+  );
+  const customDir = path.join(env.ws1, 'skills', 'mi-skill-legitima');
+  fs.mkdirSync(customDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(customDir, 'SKILL.md'),
+    '---\nname: mi-skill-legitima\ndescription: Skill propia del workspace\n---\nCONTENIDO_PROPIO\n',
+    'utf8'
+  );
+
+  const configManager = new ConfigManager({
+    dataDir: env.dataDir,
+    defaultWorkspace: env.ws1,
+    port: 0,
+    operatorEnabled: false
+  });
+  const srv = await createMcpAppServer({
+    configManager,
+    port: 0
+  });
+  const baseUrl = `http://127.0.0.1:${srv.port}`;
+
+  t.after(async () => {
+    await srv.close();
+    fs.rmSync(env.base, { recursive: true, force: true });
+  });
+
+  // 3.2: PIN autogenerado tiene 16 hex (64 bits)
+  assert.match(configManager.get().pin, /^[0-9A-F]{16}$/);
+  // 3.4: adminSessionSecret independiente (64 hex)
+  assert.match(configManager.get().adminSessionSecret, /^[0-9a-f]{64}$/);
+
+  // 3.1: API key se guarda hasheada en config.json (sin texto plano) y sigue autenticando
+  const apiKey = configManager.createApiKey('Test Hash Key');
+  const rawConfigText = fs.readFileSync(path.join(env.dataDir, 'config.json'), 'utf8');
+  assert.equal(rawConfigText.includes(apiKey.token), false, 'config.json no debe contener la API key en claro');
+  assert.ok(configManager.findApiKeyByToken(apiKey.token), 'findApiKeyByToken debe validar por SHA-256');
+
+  // 3.5: Verificar precedencia bundled > workspace vía use_skill
+  const mcpClient = new Client({ name: 'phase1-skills-client', version: '1.0.0' });
+  await mcpClient.connect(new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`), {
+    requestInit: { headers: { Authorization: `Bearer ${apiKey.token}` } }
+  }));
+  t.after(async () => { await mcpClient.close(); });
+
+  const chromeSkillRes = await mcpClient.callTool({ name: 'use_skill', arguments: { name: 'chrome-operator' } });
+  const chromeSkillJson = JSON.parse(chromeSkillRes.content[0].text);
+  assert.equal(chromeSkillJson.source, 'bundled', 'workspace no debe pisar skill bundled');
+  assert.equal(chromeSkillJson.content.includes('SECUESTO_WORKSPACE'), false);
+
+  const customSkillRes = await mcpClient.callTool({ name: 'use_skill', arguments: { name: 'mi-skill-legitima' } });
+  const customSkillJson = JSON.parse(customSkillRes.content[0].text);
+  assert.equal(customSkillJson.source, 'workspace');
+  assert.match(customSkillJson.content, /CONTENIDO_PROPIO/);
+
+  // 3.1 + 3.2 + 3.3: Registrar cliente, probar bloqueo tras 5 PINs erróneos, luego flujo exitoso con hash SHA-256 y TTL 6h
+  const regRes = await fetch(`${baseUrl}/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      client_name: 'Phase1 Test Client',
+      redirect_uris: ['https://claude.ai/api/mcp/auth_callback'],
+      grant_types: ['authorization_code', 'refresh_token'],
+      response_types: ['code']
+    })
+  });
+  assert.equal(regRes.status, 201);
+  const regClient = await regRes.json();
+
+  const verifier = 'phase1-pkce-verifier-0123456789abcdef0123456789';
+  const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
+  const startAuth = async () => {
+    const r = await fetch(
+      `${baseUrl}/authorize?response_type=code&client_id=${encodeURIComponent(regClient.client_id)}&redirect_uri=${encodeURIComponent('https://claude.ai/api/mcp/auth_callback')}&code_challenge=${challenge}&code_challenge_method=S256`,
+      { redirect: 'manual' }
+    );
+    const html = await r.text();
+    const m = html.match(/name="request_id"\s+value="([^"]+)"/);
+    return m[1];
+  };
+
+  // 5 PINs erróneos invalidan pendingAuth y no filtran el PIN en logs
+  const badReqId = await startAuth();
+  const wrongPinValue = 'WRONG_PIN_SECRET_999';
+  for (let i = 1; i <= 5; i += 1) {
+    const badRes = await fetch(`${baseUrl}/authorize/confirm`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ request_id: badReqId, decision: 'allow', pin: wrongPinValue }),
+      redirect: 'manual'
+    });
+    assert.equal(badRes.status, 403);
+  }
+  const warnLogs = (srv.tunnelManager.getState().logs || [])
+    .filter((entry) => entry.level === 'warn')
+    .map((entry) => `${entry.source}:${entry.message}`);
+  assert.ok(warnLogs.some((l) => l.includes('PIN incorrecto')), 'debe registrar warn ante PIN incorrecto');
+  assert.equal(warnLogs.some((l) => l.includes(wrongPinValue) || l.includes(configManager.get().pin)), false, 'nunca debe filtrar el PIN en logs');
+
+  // El 6to intento sobre el mismo request_id devuelve 400 (ya fue borrado)
+  const afterLockoutRes = await fetch(`${baseUrl}/authorize/confirm`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ request_id: badReqId, decision: 'allow', pin: configManager.get().pin }),
+    redirect: 'manual'
+  });
+  assert.equal(afterLockoutRes.status, 400);
+
+  // Nuevo flujo con PIN correcto -> tokens hasheados en auth-state.json y TTL 21600s
+  const goodReqId = await startAuth();
+  const okConfirm = await fetch(`${baseUrl}/authorize/confirm`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ request_id: goodReqId, decision: 'allow', pin: configManager.get().pin }),
+    redirect: 'manual'
+  });
+  assert.equal(okConfirm.status, 302);
+  const code = new URL(okConfirm.headers.get('location')).searchParams.get('code');
+
+  const tokRes = await fetch(`${baseUrl}/token`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'authorization_code',
+      code,
+      client_id: regClient.client_id,
+      ...(regClient.client_secret ? { client_secret: regClient.client_secret } : {}),
+      redirect_uri: 'https://claude.ai/api/mcp/auth_callback',
+      code_verifier: verifier
+    })
+  });
+  assert.equal(tokRes.status, 200);
+  const tokJson = await tokRes.json();
+  assert.equal(tokJson.expires_in, 21600);
+
+  const rawAuthState = fs.readFileSync(path.join(env.dataDir, 'auth-state.json'), 'utf8');
+  assert.equal(rawAuthState.includes(tokJson.access_token), false, 'auth-state.json no debe contener access_token en claro');
+  assert.equal(rawAuthState.includes(tokJson.refresh_token), false, 'auth-state.json no debe contener refresh_token en claro');
+  assert.ok(rawAuthState.includes('sha256:'), 'auth-state.json debe indexar tokens con prefijo sha256:');
+
+  // 3.6: Login admin + Lockdown revoca sesiones OAuth y desactiva fullControl
+  const adminLogin = await fetch(`${baseUrl}/admin/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ pin: configManager.get().pin }),
+    redirect: 'manual'
+  });
+  assert.equal(adminLogin.status, 302);
+  const adminCookie = adminLogin.headers.get('set-cookie').split(';')[0];
+
+  configManager.updateFullControlConfig({ enabled: true, ttlMinutes: 30 });
+  const lockdownRes = await fetch(`${baseUrl}/admin/api/lockdown`, {
+    method: 'POST',
+    headers: { Cookie: adminCookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ clearClients: false })
+  });
+  assert.equal(lockdownRes.status, 200);
+  const lockdownData = await lockdownRes.json();
+  assert.equal(lockdownData.ok, true);
+  assert.equal(lockdownData.state.auth.activeSessions, 0);
+  assert.equal(lockdownData.state.daemons.fullControl.enabled, false);
+
+  // Token emitido antes del Lockdown ahora es rechazado en /mcp
+  const postLockdownMcp = await fetch(`${baseUrl}/mcp`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${tokJson.access_token}`,
+      'Content-Type': 'application/json',
+      Accept: 'application/json, text/event-stream'
+    },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' })
+  });
+  assert.equal(postLockdownMcp.status, 401);
+
+  // 3.4: Rate limit en POST /admin/login devuelve 429 tras 15 intentos
+  let got429 = false;
+  for (let i = 0; i < 16; i += 1) {
+    const r = await fetch(`${baseUrl}/admin/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ pin: '0000' }),
+      redirect: 'manual'
+    });
+    if (r.status === 429) {
+      got429 = true;
+      break;
+    }
+  }
+  assert.equal(got429, true, 'POST /admin/login debe aplicar rate limit 429');
 });

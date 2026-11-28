@@ -71,6 +71,19 @@ export interface BuiltinOAuthProvider {
   origin: string;
 }
 
+export interface OAuthClientSummary {
+  clientId: string;
+  clientName: string;
+  isStatic: boolean;
+  isGemini: boolean;
+  redirectUris: string[];
+  accessTokenCount: number;
+  refreshTokenCount: number;
+  lastUsedAt?: string | null;
+  issuedAt?: string | null;
+  nextExpiryAt?: string | null;
+}
+
 export interface AuthState {
   pin: string;
   staticClient: {
@@ -78,6 +91,7 @@ export interface AuthState {
     client_secret: string;
   };
   activeSessions: number;
+  oauthClients?: OAuthClientSummary[];
   builtinProviders: BuiltinOAuthProvider[];
   allowedRedirectOrigins: string[];
   apiKeys: ApiKeyMasked[];
