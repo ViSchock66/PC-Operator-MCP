@@ -132,7 +132,7 @@ Require enabling **Full Control Mode** in `/admin` (with TTL auto-expiry and opt
 ### Optional Federated Tools — Antigravity Operator (17 tools)
 
 Connect **[Antigravity Operator](https://github.com/ViSchock66/antigravity-operator)** (standalone MIT repository) in `/admin` → **Runtime** to federate browser and Windows desktop automation with per-session isolation (`AG_OPERATOR_SESSION_KEY`):
-- **Chrome / Firefox (`operator_chrome_*`, `operator_firefox_*`):** silent mode (`playwright` headless or background `extension`) and user handoff (`for_user: true`).
+- **Chrome / Firefox (`operator_chrome_*`, `operator_firefox_*`):** silent mode (`playwright` headless or background `extension`) and user handoff (`for_user: true`). Official signed Firefox add-on available on **[Mozilla Add-ons (AMO)](https://addons.mozilla.org/firefox/addon/antigravity-operator-mcp/)**.
 - **Windows Desktop (`operator_desktop_*`):** screenshots, window enumeration, focus-free UI Automation (`ui_tree`, `ui_action`), visual/DirectX actions (`act`), and cursor overlay.
 
 ### Bundled Skills (`skills/`)
