@@ -138,10 +138,10 @@ Pensado para retomar trabajo si un chat se queda sin cuota, **sin ensuciar chats
 Requieren activar **Modo Control Total** en `/admin` (con TTL de auto-apagado y opción de `cwd` libre):
 - `process_list`, `process_start`, `process_read` (`tailLines` o `fromOffset`), `process_send` (stdin interactivo) y `process_stop` (detiene todo el árbol con `taskkill /T /F`).
 
-### Herramientas Federadas Opcionales — Antigravity Operator (17 tools)
+### Herramientas Federadas Opcionales — Antigravity Operator (19 tools)
 
 Conecta **[Antigravity Operator](https://github.com/ViSchock66/antigravity-operator)** (repositorio standalone MIT) en `/admin` → **Runtime** para federar automatización de navegador y escritorio con aislamiento por sesión (`AG_OPERATOR_SESSION_KEY`):
-- **Chrome / Firefox (`operator_chrome_*`, `operator_firefox_*`):** modo silencioso (`playwright` headless o `extension` en segundo plano) y entrega de pestañas al usuario (`for_user: true`). Extensión oficial firmada para Firefox disponible en **[Mozilla Add-ons (AMO)](https://addons.mozilla.org/firefox/addon/antigravity-operator-mcp/)**.
+- **Chrome / Firefox (`operator_chrome_*`, `operator_firefox_*`):** modo silencioso (`playwright` headless o `extension` en segundo plano), grupos nativos de pestañas en silencio (`operator_chrome_group_tabs`, `operator_firefox_group_tabs`) y entrega de pestañas al usuario (`for_user: true`). Extensión oficial firmada para Firefox (**v1.1.1**, con `tabGroups` en Firefox 140+) disponible en **[Mozilla Add-ons (AMO)](https://addons.mozilla.org/firefox/addon/antigravity-operator-mcp/)**.
 - **Escritorio Windows (`operator_desktop_*`):** capturas, listado de ventanas, árbol UI Automation sin foco (`ui_tree`, `ui_action`), control visual/3D (`act`) y overlay.
 
 ### Skills Incluidas (`skills/`)

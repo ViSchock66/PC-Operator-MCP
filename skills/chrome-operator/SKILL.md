@@ -18,6 +18,7 @@ description: Non-intrusive Google Chrome automation via Antigravity Operator (MV
   - For multi-step preparation (filtering, filling forms), operate with `active: false` and pass `for_user: true` on the final step so the main window becomes visible and the debugger banner detaches cleanly (`detach: true`).
 
 ## 2. Batching & Multi-Agent Hygiene
-- Combine actions (`click_element`, `click_text`, `type`, `upload_file`, `handle_dialog`, `scroll`, `wait`) in a single `operator_chrome_act` call and always pass your own `tab_id`.
+- Combine actions (`click_element`, `click_text`, `type`, `upload_file`, `handle_dialog`, `scroll`, `wait`, `group_tabs`, `ungroup_tabs`) in a single `operator_chrome_act` call and always pass your own `tab_id`.
+- Use `operator_chrome_group_tabs` to create, name, color, collapse/expand, list, or ungroup native Chrome tab groups 100% silently without attaching the debugger.
 - Each connected MCP session receives an isolated bridge (`ownedTabs` per session). Never pass `force: true` to `operator_chrome_close_tab` unless explicitly requested by the user.
 - Do not try to bypass restricted origins (`chrome://*`) with desktop automation; report the restriction instead.

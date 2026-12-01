@@ -18,5 +18,6 @@ description: Non-intrusive Mozilla Firefox automation via Antigravity Operator (
 
 ## 2. Batching & Tab Hygiene
 - Group multi-step interactions inside a single `operator_firefox_act` call and always pass your tracked `tab_id`.
+- Use `operator_firefox_group_tabs` (or `group_tabs` / `ungroup_tabs` inside `operator_firefox_act`) to organize native Firefox 140+ tab groups 100% silently (requires Antigravity Operator Firefox add-on v1.1.1+ from AMO).
 - Never close tabs owned by the user or other concurrent sessions (`force: true` is forbidden unless explicitly ordered).
 - Do not attempt to bypass restricted origins (`about:*`, `addons.mozilla.org`) using desktop clicks; report the restriction to the user.

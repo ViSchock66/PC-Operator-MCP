@@ -129,10 +129,10 @@ Built to seamlessly resume work when a chat runs out of quota without polluting 
 Require enabling **Full Control Mode** in `/admin` (with TTL auto-expiry and optional unrestricted `cwd`):
 - `process_list`, `process_start`, `process_read` (`tailLines` or `fromOffset`), `process_send` (interactive stdin), and `process_stop` (full process tree termination via `taskkill /T /F`).
 
-### Optional Federated Tools — Antigravity Operator (17 tools)
+### Optional Federated Tools — Antigravity Operator (19 tools)
 
 Connect **[Antigravity Operator](https://github.com/ViSchock66/antigravity-operator)** (standalone MIT repository) in `/admin` → **Runtime** to federate browser and Windows desktop automation with per-session isolation (`AG_OPERATOR_SESSION_KEY`):
-- **Chrome / Firefox (`operator_chrome_*`, `operator_firefox_*`):** silent mode (`playwright` headless or background `extension`) and user handoff (`for_user: true`). Official signed Firefox add-on available on **[Mozilla Add-ons (AMO)](https://addons.mozilla.org/firefox/addon/antigravity-operator-mcp/)**.
+- **Chrome / Firefox (`operator_chrome_*`, `operator_firefox_*`):** silent mode (`playwright` headless or background `extension`), silent native tab groups (`operator_chrome_group_tabs`, `operator_firefox_group_tabs`), and user handoff (`for_user: true`). Official signed Firefox add-on (**v1.1.1**, with Firefox 140+ `tabGroups`) available on **[Mozilla Add-ons (AMO)](https://addons.mozilla.org/firefox/addon/antigravity-operator-mcp/)**.
 - **Windows Desktop (`operator_desktop_*`):** screenshots, window enumeration, focus-free UI Automation (`ui_tree`, `ui_action`), visual/DirectX actions (`act`), and cursor overlay.
 
 ### Bundled Skills (`skills/`)
