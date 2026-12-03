@@ -42,8 +42,9 @@ async function findExecutable(envVar, candidates) {
  * Manages tunnel lifecycle (Tailscale Funnel, Cloudflare Named/Quick, or Local-only) and live daemon logs.
  */
 export class TunnelManager {
-  constructor({ configManager }) {
+  constructor({ configManager, disableSystemCommands = false }) {
     this.configManager = configManager;
+    this.disableSystemCommands = Boolean(disableSystemCommands);
     this.runtimeFile = path.join(configManager.dataDir, 'runtime.json');
     this.processStartedAt = Date.now();
     this.status = 'stopped';
@@ -467,7 +468,7 @@ export class TunnelManager {
       });
     }
 
-    if (this.tailscaleFunnelManaged || this.mode === 'tailscale') {
+    if (!this.disableSystemCommands && (this.tailscaleFunnelManaged || this.mode === 'tailscale')) {
       const env = this.envCache || (await this.inspectEnvironment());
       if (env.tailscale.installed && env.tailscale.binaryPath && (this.tailscaleFunnelManaged || env.tailscale.funnelActive)) {
         try {

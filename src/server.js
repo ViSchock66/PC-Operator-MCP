@@ -21,7 +21,13 @@ import { ClientSessionStore, WorkspaceHarness } from './workspace.js';
  */
 export async function createMcpAppServer(options = {}) {
   const configManager = options.configManager || new ConfigManager(options);
-  const tunnelManager = options.tunnelManager || new TunnelManager({ configManager });
+  const disableSystemTunnel = options.disableSystemTunnel !== undefined
+    ? Boolean(options.disableSystemTunnel)
+    : (Number(options.port) === 0 || Boolean(process.env.NODE_TEST_CONTEXT));
+  const tunnelManager = options.tunnelManager || new TunnelManager({
+    configManager,
+    disableSystemCommands: disableSystemTunnel
+  });
   const authService = new McpOAuthService(configManager, {
     logger: (level, source, message) => tunnelManager.log(level, source, message)
   });
