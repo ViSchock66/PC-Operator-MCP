@@ -4,6 +4,7 @@ import {
   createDelegatedTask,
   deleteDelegatedTask,
   deleteSubagentProvider,
+  fetchSubagentModels,
   getTaskPrompt,
   runTaskWithByok,
   saveSubagentsConfig,
@@ -302,15 +303,65 @@ function ByokSubtab() {
   const [busy, setBusy] = useState(false);
   const [testingId, setTestingId] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<SubagentProviderPublic | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [availableModels, setAvailableModels] = useState<string[]>([]);
+  const [modelFilter, setModelFilter] = useState('');
+  const [fetchingModels, setFetchingModels] = useState(false);
 
   const handlePresetChange = (nextPreset: string) => {
     setPreset(nextPreset);
+    setAvailableModels([]);
+    setModelFilter('');
     const found = presets.find((p) => p.id === nextPreset);
     if (found) {
-      setName(found.name);
+      if (!editingId) setName(found.name);
       if (found.baseUrl) setBaseUrl(found.baseUrl);
       if (found.defaultModel) setDefaultModel(found.defaultModel);
     }
+  };
+
+  const handleFetchModels = async () => {
+    if (!baseUrl.trim()) {
+      pushToast(t('agents.providerRequired'), 'error');
+      return;
+    }
+    setFetchingModels(true);
+    try {
+      const res = await fetchSubagentModels({
+        baseUrl: baseUrl.trim(),
+        apiKey: apiKey.trim() || undefined,
+        providerId: editingId || undefined,
+      });
+      if (res.ok && Array.isArray(res.models)) {
+        setAvailableModels(res.models);
+        setModelFilter('');
+        pushToast(`${res.models.length} modelos cargados`);
+      } else {
+        pushToast(res.error || 'No se pudieron cargar los modelos', 'error');
+      }
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : String(err), 'error');
+    } finally {
+      setFetchingModels(false);
+    }
+  };
+
+  const handleStartEdit = (p: SubagentProviderPublic) => {
+    setEditingId(p.id);
+    setPreset(p.preset || 'custom');
+    setName(p.name);
+    setBaseUrl(p.baseUrl);
+    setDefaultModel(p.defaultModel);
+    setApiKey('');
+    setAvailableModels([]);
+    setModelFilter('');
+  };
+
+  const handleCancelEdit = () => {
+    setEditingId(null);
+    setApiKey('');
+    setAvailableModels([]);
+    setModelFilter('');
   };
 
   const handleSaveConfig = async (patch: Record<string, unknown>) => {
@@ -334,6 +385,7 @@ function ByokSubtab() {
     setBusy(true);
     try {
       const res = await upsertSubagentProvider({
+        id: editingId || undefined,
         name: name.trim() || preset,
         preset,
         baseUrl: baseUrl.trim(),
@@ -342,6 +394,7 @@ function ByokSubtab() {
       });
       applyStateUpdate(res.state);
       setApiKey('');
+      setEditingId(null);
       pushToast(t('agents.toastProviderSaved'));
     } catch (err) {
       pushToast(err instanceof Error ? err.message : String(err), 'error');
@@ -468,12 +521,46 @@ function ByokSubtab() {
               onValueChange={setBaseUrl}
               placeholder="https://api.deepseek.com/v1"
             />
-            <TextField
-              value={defaultModel}
-              onValueChange={setDefaultModel}
-              placeholder="deepseek-chat"
-            />
+            <div class="flex items-center gap-2">
+              <div class="flex-1">
+                <TextField
+                  value={defaultModel}
+                  onValueChange={setDefaultModel}
+                  placeholder="deepseek-chat"
+                />
+              </div>
+              <Button onClick={handleFetchModels} disabled={fetchingModels || busy}>
+                {fetchingModels ? 'Cargando...' : 'Cargar modelos'}
+              </Button>
+            </div>
           </div>
+          {availableModels.length > 0 ? (() => {
+            const q = modelFilter.trim().toLowerCase();
+            const filtered = q
+              ? availableModels.filter((m) => m.toLowerCase().includes(q))
+              : availableModels;
+            const visible = filtered.slice(0, 80);
+            return (
+              <div class="grid gap-2 min-[760px]:grid-cols-2">
+                <TextField
+                  value={modelFilter}
+                  onValueChange={setModelFilter}
+                  placeholder={`Filtrar ${availableModels.length} modelos (ej. nemotron, qwen)...`}
+                />
+                <Select
+                  ariaLabel="Modelos disponibles"
+                  value={visible.includes(defaultModel) ? defaultModel : ''}
+                  onValueChange={(val) => {
+                    if (val) setDefaultModel(val);
+                  }}
+                  options={[
+                    { value: '', label: `Seleccionar modelo (${filtered.length})` },
+                    ...visible.map((m) => ({ value: m, label: m })),
+                  ]}
+                />
+              </div>
+            );
+          })() : null}
           <div class="flex flex-wrap items-center gap-2">
             <div class="min-w-[220px] flex-1">
               <TextField
@@ -483,8 +570,13 @@ function ByokSubtab() {
                 placeholder={t('agents.apiKeyPlaceholder')}
               />
             </div>
+            {editingId ? (
+              <Button onClick={handleCancelEdit} disabled={busy}>
+                {t('common.cancel')}
+              </Button>
+            ) : null}
             <Button variant="accent" onClick={handleAddProvider} disabled={busy}>
-              {t('agents.addProviderBtn')}
+              {editingId ? t('agents.saveBtn') : t('agents.addProviderBtn')}
             </Button>
           </div>
         </div>
@@ -519,6 +611,9 @@ function ByokSubtab() {
                         {t('agents.setDefaultBtn')}
                       </Button>
                     )}
+                    <Button onClick={() => handleStartEdit(p)} disabled={busy}>
+                      Editar
+                    </Button>
                     <Button onClick={() => handleTest(p.id)} disabled={isTesting || busy}>
                       {isTesting ? t('agents.testingBtn') : t('agents.testBtn')}
                     </Button>

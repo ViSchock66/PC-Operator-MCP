@@ -1062,6 +1062,62 @@ export function createLocalAdminRouter({
     }
   });
 
+  router.post('/api/subagents/models', async (req, res) => {
+    try {
+      const providerId = String(req.body?.providerId || '').trim();
+      const savedProvider = providerId ? configManager.getSubagentProvider(providerId) : null;
+      const rawBaseUrl = String(req.body?.baseUrl || savedProvider?.baseUrl || '').trim();
+      if (!rawBaseUrl) {
+        return res.status(400).json({ ok: false, error: 'Indica una Base URL primero.' });
+      }
+      let parsedUrl;
+      try {
+        parsedUrl = new URL(rawBaseUrl);
+      } catch {
+        return res.status(400).json({ ok: false, error: `URL base inválida: ${rawBaseUrl}` });
+      }
+      if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+        return res.status(400).json({ ok: false, error: 'La URL base debe usar http:// o https://.' });
+      }
+      const apiKey = String(req.body?.apiKey || '').trim() || String(savedProvider?.apiKey || '').trim();
+      const endpoint = `${rawBaseUrl.replace(/\/+$/, '')}/models`;
+      const headers = { Accept: 'application/json' };
+      if (apiKey) {
+        headers.Authorization = `Bearer ${apiKey}`;
+      }
+      const response = await fetch(endpoint, {
+        method: 'GET',
+        headers,
+        signal: AbortSignal.timeout(10000)
+      });
+      const text = await response.text();
+      if (!response.ok) {
+        return res.status(400).json({
+          ok: false,
+          error: `HTTP ${response.status} al consultar /models: ${text.slice(0, 200)}`
+        });
+      }
+      let json = null;
+      try {
+        json = JSON.parse(text);
+      } catch {
+        return res.status(400).json({ ok: false, error: 'Respuesta no es JSON válido desde /models.' });
+      }
+      const rawList = Array.isArray(json?.data)
+        ? json.data.map((m) => String(m?.id || m?.name || '').trim())
+        : (Array.isArray(json?.models)
+            ? json.models.map((m) => String(m?.id || m?.name || m?.model || '').trim())
+            : []);
+      const models = [...new Set(rawList.filter(Boolean))].sort((a, b) => a.localeCompare(b));
+      return res.json({ ok: true, count: models.length, models });
+    } catch (error) {
+      return res.status(400).json({
+        ok: false,
+        error: error instanceof Error ? error.message : String(error)
+      });
+    }
+  });
+
   router.post('/api/subagents/providers/:id/test', async (req, res) => {
     if (!subagentRunner) {
       return res.status(501).json({ error: 'SubagentRunner no disponible.' });

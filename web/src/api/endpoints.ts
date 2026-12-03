@@ -328,6 +328,16 @@ export const deleteSubagentProvider = (id: string) =>
     { method: 'DELETE' },
   );
 
+export const fetchSubagentModels = (payload: {
+  baseUrl: string;
+  apiKey?: string;
+  providerId?: string;
+}) =>
+  api<{ ok: boolean; count?: number; models?: string[]; error?: string }>(
+    '/admin/api/subagents/models',
+    { method: 'POST', body: payload },
+  );
+
 export const testSubagentProvider = (id: string) =>
   api<{ ok: boolean; providerId?: string; model?: string; latencyMs?: number; reply?: string; error?: string }>(
     `/admin/api/subagents/providers/${encodeURIComponent(id)}/test`,
