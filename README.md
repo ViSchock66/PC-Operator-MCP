@@ -101,6 +101,43 @@ claude mcp add --transport http pc-operator "http://127.0.0.1:3333/mcp"
 
 ---
 
+## BYOK Subagents & Quota Offloading
+
+Instead of burning your primary model's subscription quota (Gemini, Antigravity, Claude, or ChatGPT) on 15-step file reads, grep loops, or browser DOM snapshots, **PC-Operator-MCP** lets your main model act strictly as a lightweight **orchestrator** while delegating heavy execution to independent **BYOK (Bring Your Own Key)** subagents via `subagent_run` and `subagent_run_parallel`.
+
+- **Dedicated lightweight endpoint (`/mcp/agents`):** Exposes only the 10 agent, task queue, and handoff tools so orchestrators load minimal schema tokens.
+- **Isolated execution:** Up to 8 parallel workers, each with its own workspace scope, API key, and isolated Operator browser session.
+- **Zero HTTP timeouts (`async: true`):** Long-running code or browser jobs dispatch in milliseconds and report back via `task_get` / `task_list`.
+
+### Real-World Benchmark (`DeepSeek-V4.1-Flash-1017` + Operator Ultra-Token Mode)
+
+Measured live on local multi-file workspaces and headless browser sessions using the official [DeepSeek API](https://api-docs.deepseek.com/quick_start/pricing/) (Off-Peak) and [NVIDIA NIM](https://integrate.api.nvidia.com/v1):
+
+| Workload | Provider & Profile | Duration | Total Tokens | Est. Cost (Off-Peak) | Orchestrator Quota Saved |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Multi-file document cross-check** (2 files, ~125 KB) | `deepseek-flash` (`temp 0.1`, thinking OFF, `compactHistory: true`) | ~28–32 s | 57K–69K | ~$0.007–$0.008 | >95% |
+| **C++ codebase tracing** (multi-file hook & line audit) | `deepseek-flash` (`temp 0.2`, thinking ON, `maxSteps: 20`) | ~32 s | ~77K | ~$0.009 | >95% |
+| **Live browser session (Operator)** (open portal, inspect listing, close tabs, cross-check local file) | `deepseek-flash` (`temp 0.1`, thinking OFF, `compactHistory: true`, `async: true`) | ~28 s | ~105K | ~$0.012 | >99% |
+| **Fast mechanical scan** (single-pass extraction) | `nvidia/nemotron-3.5-super-vl-120b-a12b` (`temp 0.2`, thinking OFF) | ~12 s | ~91K | **$0 (free tier)** | >95% |
+
+> **Key empirical takeaway:** On large C++ codebases, enabling thinking (`disableThinking: false`, `temp: 0.2`) with `maxSteps: 20` cut total tokens by **45%** and finished **6s faster** than thinking OFF because the worker planned targeted searches instead of reading files blindly. Conversely, for structured document triage and browser automation, `disableThinking: true` + `temp: 0.1` + `compactHistory: true` was the fastest and most predictable setup.
+
+### Recommended Provider Presets (`/admin` → Agents)
+
+| Profile | Base URL | Model | Recommended Settings | Best For |
+| :--- | :--- | :--- | :--- | :--- |
+| **DeepSeek Fast** | `https://api.deepseek.com/v1` | `deepseek-flash` | `temp: 0.1`, `disableThinking: true`, `maxSteps: 20` | Web Operator sessions, triage, document cross-checks |
+| **DeepSeek Code** | `https://api.deepseek.com/v1` | `deepseek-flash` | `temp: 0.2`, `disableThinking: false`, `maxSteps: 20` | Deep debugging, C++/systems tracing, refactors |
+| **NVIDIA NIM** | `https://integrate.api.nvidia.com/v1` | `nvidia/nemotron-3.5-super-vl-120b-a12b` | `temp: 0.2–0.3`, `disableThinking: true`, `maxSteps: 20` | Free high-RPM extraction & parallel sweeps |
+| **Ollama / LM Studio** | `http://127.0.0.1:11434/v1` | Local coding model | `temp: 0.1`, `maxSteps: 15` | 100% offline/private workloads |
+
+### Usage & Balance Tracking
+
+- Every subagent run logs structured metrics (`prompt_cache_hit_tokens`, `prompt_cache_miss_tokens`, `completion_tokens`, `workspace`, `durationMs`, and estimated USD cost) to local `data/subagent_usage.jsonl` (gitignored).
+- DeepSeek providers support on-demand balance checks via [`GET /user/balance`](https://api-docs.deepseek.com/api/get-user-balance/) directly from the `/admin` Agents tab.
+
+---
+
 ## Local Control Panel (`/admin`)
 
 Accessible **exclusively from `127.0.0.1`** with PIN login (rejects tunneled/proxied requests with `403`). Built with **Vite + Preact + TypeScript** (`web/`, bundled into `src/public/` via `npm run build:web`), styled with Windows 11 Fluent tokens, and live **ES / EN** switching across 7 sections (**Home**, **Connection**, **Workspaces**, **Processes**, **Handoff**, **Activity**, **Settings**).
@@ -137,7 +174,7 @@ Connect **[Antigravity Operator](https://github.com/ViSchock66/antigravity-opera
 
 ### Bundled Skills (`skills/`)
 
-This repository ships 5 ready-to-use `SKILL.md` playbooks exposed automatically via `use_skill`:
+This repository ships 7 ready-to-use `SKILL.md` playbooks exposed automatically via `use_skill`:
 - `workspace-operator-guide` — master operational playbook for all native tools, multimodal reading, and handoff.
 - `windows-operator` — safe Windows 11 local workspace, PowerShell, clipboard, and browser coordination guide.
 - `chrome-operator` *(requires [Antigravity Operator](https://github.com/ViSchock66/antigravity-operator))* — silent Chrome automation and clean user handoff.
