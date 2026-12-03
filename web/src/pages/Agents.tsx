@@ -529,7 +529,16 @@ function ByokSubtab() {
                   placeholder="deepseek-chat"
                 />
               </div>
-              <Button onClick={handleFetchModels} disabled={fetchingModels || busy}>
+              <Button
+                onClick={handleFetchModels}
+                disabled={
+                  fetchingModels ||
+                  busy ||
+                  (!/^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:|\/|$)/i.test(baseUrl.trim()) &&
+                    !apiKey.trim() &&
+                    !(editingId && cfg.providers.find((p) => p.id === editingId)?.hasApiKey))
+                }
+              >
                 {fetchingModels ? 'Cargando...' : 'Cargar modelos'}
               </Button>
             </div>

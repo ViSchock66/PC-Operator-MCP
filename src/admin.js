@@ -1080,6 +1080,13 @@ export function createLocalAdminRouter({
         return res.status(400).json({ ok: false, error: 'La URL base debe usar http:// o https://.' });
       }
       const apiKey = String(req.body?.apiKey || '').trim() || String(savedProvider?.apiKey || '').trim();
+      const isLocalHost = ['127.0.0.1', 'localhost', '::1'].includes(parsedUrl.hostname.toLowerCase());
+      if (!isLocalHost && !apiKey) {
+        return res.status(400).json({
+          ok: false,
+          error: 'Ingresa una API key primero para consultar los modelos de este proveedor.'
+        });
+      }
       const endpoint = `${rawBaseUrl.replace(/\/+$/, '')}/models`;
       const headers = { Accept: 'application/json' };
       if (apiKey) {
