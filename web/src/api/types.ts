@@ -236,6 +236,82 @@ export interface HandoffsState {
   checkpointsDetailed: HandoffCheckpoint[];
 }
 
+export type TaskStatus = 'pending' | 'in_progress' | 'completed' | 'failed' | 'cancelled' | string;
+
+export interface TaskResult {
+  summary: string;
+  filesModified?: string[];
+  verificationResult?: string;
+  durationMs?: number;
+  provider?: string;
+  model?: string;
+  usage?: {
+    promptTokens?: number;
+    completionTokens?: number;
+    totalTokens?: number;
+  };
+}
+
+export interface TaskItem {
+  id: number;
+  title: string;
+  instructions: string;
+  workspace: string;
+  files?: string[];
+  verification?: string;
+  status: TaskStatus;
+  createdBy: string;
+  claimedBy?: string | null;
+  claimedAt?: string | null;
+  completedAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  claimPrompt?: string;
+  result?: TaskResult | null;
+}
+
+export interface TasksState {
+  pendingCount: number;
+  inProgressCount: number;
+  completedCount: number;
+  tasks: TaskItem[];
+}
+
+export interface SubagentPreset {
+  id: string;
+  name: string;
+  baseUrl: string;
+  defaultModel: string;
+  requiresApiKey: boolean;
+}
+
+export interface SubagentProviderPublic {
+  id: string;
+  name: string;
+  preset: string;
+  baseUrl: string;
+  defaultModel: string;
+  enabled: boolean;
+  hasApiKey: boolean;
+  apiKeyPreview: string;
+  createdAt?: string | null;
+}
+
+export interface SubagentsConfigPublic {
+  enabled: boolean;
+  defaultProviderId: string;
+  maxStepsDefault: number;
+  timeoutMs: number;
+  allowCommands: boolean;
+  allowOperator: boolean;
+  providers: SubagentProviderPublic[];
+}
+
+export interface SubagentsState {
+  presets: SubagentPreset[];
+  config: SubagentsConfigPublic;
+}
+
 export interface ServerInfo {
   pid: number;
   version: string;
@@ -256,6 +332,8 @@ export interface AdminState {
   parallelSessions: ParallelSession[];
   daemons: DaemonsState;
   handoffs: HandoffsState;
+  tasks?: TasksState;
+  subagents?: SubagentsState;
   workspaces: WorkspacesState;
   permissions: PermissionsConfig;
   tunnelConfig: TunnelConfig;

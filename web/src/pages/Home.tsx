@@ -302,6 +302,17 @@ export function HomePage() {
             href="#/processes"
           />
         ) : null}
+        {(s.tasks?.pendingCount || 0) + (s.tasks?.inProgressCount || 0) > 0 ? (
+          <SettingsCard
+            icon="arrow_bidirectional_up_down"
+            title={t('home.tasksTitle')}
+            description={t('home.tasksDesc', {
+              pending: s.tasks?.pendingCount || 0,
+              running: s.tasks?.inProgressCount || 0,
+            })}
+            href="#/agents/tasks"
+          />
+        ) : null}
       </SettingsGroup>
 
       <SettingsGroup

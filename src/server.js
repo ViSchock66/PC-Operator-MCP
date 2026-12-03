@@ -10,6 +10,8 @@ import { createWorkspaceMcpServer } from './mcpTools.js';
 import { OperatorBridgePool } from './operatorBridge.js';
 import { ProcessManager } from './processManager.js';
 import { SkillCatalog } from './skills.js';
+import { SubagentRunner } from './subagent.js';
+import { TaskQueueManager } from './taskQueue.js';
 import { TunnelManager } from './tunnel.js';
 import { ClientSessionStore, WorkspaceHarness } from './workspace.js';
 
@@ -44,6 +46,17 @@ export async function createMcpAppServer(options = {}) {
   const skillCatalog = options.skillCatalog || new SkillCatalog({
     configManager,
     globalSkillsDir: options.globalSkillsDir
+  });
+  const taskQueue = options.taskQueue || new TaskQueueManager({
+    dataDir: configManager.dataDir,
+    configManager,
+    logger: (level, source, message) => tunnelManager.log(level, source, message),
+    onStateChange: () => tunnelManager.notifyStateChange?.()
+  });
+  const subagentRunner = options.subagentRunner || new SubagentRunner({
+    configManager,
+    taskQueue,
+    logger: (level, source, message) => tunnelManager.log(level, source, message)
   });
 
   const app = express();
@@ -147,7 +160,13 @@ export async function createMcpAppServer(options = {}) {
       ? req.body
       : (req.body && typeof req.body === 'object' ? [req.body] : []);
     const reqPath = (req.originalUrl || req.url || req.path || '/mcp').split('?')[0];
-    const totalToolsCount = 15 + (handoffManager ? 3 : 0) + (processManager ? 5 : 0) + operatorTools.length;
+    const totalToolsCount =
+      15 +
+      (handoffManager ? 3 : 0) +
+      (processManager ? 5 : 0) +
+      (taskQueue ? 5 : 0) +
+      (subagentRunner ? 2 : 0) +
+      operatorTools.length;
     for (const msg of rpcMessages) {
       if (!msg || typeof msg !== 'object') continue;
       if (msg.method === 'initialize') {
@@ -170,6 +189,8 @@ export async function createMcpAppServer(options = {}) {
       operatorTools,
       processManager,
       handoffManager,
+      taskQueue,
+      subagentRunner,
       skillCatalog,
       sessionKey,
       clientLabel,
@@ -288,6 +309,9 @@ export async function createMcpAppServer(options = {}) {
       operatorBridge,
       processManager,
       handoffManager,
+      taskQueue,
+      subagentRunner,
+      harness,
       sessionStore,
       getTunnelUrl: options.getTunnelUrl || (() => tunnelManager.getActiveTunnelUrl()),
       onShutdown: shutdownHandler
@@ -318,6 +342,8 @@ export async function createMcpAppServer(options = {}) {
     operatorBridge,
     processManager,
     handoffManager,
+    taskQueue,
+    subagentRunner,
     trayToken,
     close: closeAll
   };

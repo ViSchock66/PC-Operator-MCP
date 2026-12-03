@@ -191,7 +191,13 @@ function enrichOperatorDescription(opTool) {
   return hint ? `${base} ${hint}` : base;
 }
 
-export function buildMcpServerInstructions({ hasOperator = false, hasProcessManager = false, hasHandoff = false } = {}) {
+export function buildMcpServerInstructions({
+  hasOperator = false,
+  hasProcessManager = false,
+  hasHandoff = false,
+  hasTaskQueue = false,
+  hasSubagents = false
+} = {}) {
   const sections = [
     '# Guía de uso — PC Workspace & Operator MCP (Windows 11)',
     '',
@@ -213,6 +219,23 @@ export function buildMcpServerInstructions({ hasOperator = false, hasProcessMana
       '- Usa `handoff_resume(...)` **ÚNICAMENTE** cuando el usuario te pida explícitamente retomar trabajo de otro chat/modelo (o pegue un prompt de relevo). Si devuelve `needsSelection: true`, NO adivines: pregunta brevemente cuál proyecto retomar.',
       '- Usa `handoff_save(...)` **ÚNICAMENTE** cuando el usuario te pida guardar un relevo/checkpoint para cambiar de chat. El servidor ya registra en silencio las herramientas ejecutadas ante cortes bruscos de cuota.'
     );
+  }
+
+  if (hasTaskQueue || hasSubagents) {
+    sections.push(
+      '',
+      '## 1C. Cola de Tareas Delegadas y Subagentes BYOK (Bajo Solicitud)'
+    );
+    if (hasTaskQueue) {
+      sections.push(
+        '- **Cola entre chats (`task_*`):** usa `task_enqueue` cuando el usuario quiera dejar tareas numeradas (`#1`, `#2`...) para que otro chat/modelo (Claude, ChatGPT, Gemini Web) las ejecute. En el otro chat, el usuario pedirá tomar la tarea `#N`: llama `task_claim({ id })` (alinea automáticamente tu `activeWorkspace`), ejecuta el trabajo y cierra con `task_complete({ id, summary, filesModified, verificationResult })`.'
+      );
+    }
+    if (hasSubagents) {
+      sections.push(
+        '- **Subagentes BYOK (`subagent_*`):** cuando el usuario pida delegar trabajo mecánico/repetitivo a un modelo configurado con su propia API key (DeepSeek, OpenRouter, Gemini API, Ollama), consulta `subagent_list_providers()` y llama `subagent_run({ task, taskId?, provider?, model?, toolset? })`. Por defecto usa `toolset: "code"` (sin herramientas de navegador/escritorio salvo que pidan `code_with_operator`).'
+      );
+    }
   }
 
   if (hasProcessManager) {
@@ -256,13 +279,23 @@ export function createWorkspaceMcpServer(harness, options = {}) {
   const operatorBridge = options.operatorBridge;
   const processManager = options.processManager || null;
   const handoffManager = options.handoffManager || null;
+  const taskQueue = options.taskQueue || null;
+  const subagentRunner = options.subagentRunner || null;
   const skillCatalog = options.skillCatalog || new SkillCatalog({ configManager: harness?.configManager });
   const sessionKey = options.sessionKey || harness?.sessionKey || 'default';
   const clientLabel = options.clientLabel || harness?.clientLabel || 'MCP';
   const hasOperator = Boolean(operatorBridge && operatorTools.length > 0);
   const hasProcessManager = Boolean(processManager);
   const hasHandoff = Boolean(handoffManager);
-  const instructions = buildMcpServerInstructions({ hasOperator, hasProcessManager, hasHandoff });
+  const hasTaskQueue = Boolean(taskQueue);
+  const hasSubagents = Boolean(subagentRunner);
+  const instructions = buildMcpServerInstructions({
+    hasOperator,
+    hasProcessManager,
+    hasHandoff,
+    hasTaskQueue,
+    hasSubagents
+  });
 
   const server = new McpServer(
     {
@@ -796,6 +829,147 @@ export function createWorkspaceMcpServer(harness, options = {}) {
         annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false }
       },
       (args) => processManager.stopProcess(args)
+    );
+  }
+
+  // Delegated Task Queue tools (share numbered tasks #1, #2... across chats)
+  if (taskQueue) {
+    registerSafeTool(
+      server,
+      'task_enqueue',
+      {
+        title: 'Encolar Tarea Delegada',
+        description: 'Crea una tarea numerada (#1, #2...) para que otro chat/modelo (Claude, ChatGPT, Gemini Web) o un subagente BYOK la ejecute sobre un workspace.',
+        inputSchema: {
+          title: z.string().describe('Título corto de la tarea.'),
+          instructions: z.string().describe('Instrucciones detalladas y criterios de éxito para el ejecutor.'),
+          workspace: z.string().optional().describe('Ruta o nombre del workspace autorizado (por defecto el activeWorkspace actual).'),
+          files: z.array(z.string()).optional().describe('Rutas relativas relevantes dentro del workspace.'),
+          verification: z.string().optional().describe('Comando o criterio de verificación esperado al terminar.')
+        },
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }
+      },
+      (args) => taskQueue.enqueueTask({
+        ...args,
+        sessionKey,
+        clientLabel,
+        activeWorkspace: harness.getActiveRoot()
+      })
+    );
+
+    registerSafeTool(
+      server,
+      'task_list',
+      {
+        title: 'Listar Tareas Delegadas',
+        description: 'Lista las tareas delegadas en la cola (#1, #2...) filtrando opcionalmente por estado o workspace.',
+        inputSchema: {
+          status: z.enum(['pending', 'in_progress', 'completed', 'failed', 'cancelled']).optional().describe('Filtrar por estado.'),
+          workspace: z.string().optional().describe('Filtrar por carpeta o ruta de workspace.'),
+          limit: z.number().int().min(1).max(100).optional().describe('Máximo de tareas a listar (defecto 30).')
+        },
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
+      },
+      (args) => taskQueue.listTasks(args)
+    );
+
+    registerSafeTool(
+      server,
+      'task_claim',
+      {
+        title: 'Reclamar Tarea Delegada',
+        description: 'Toma una tarea (#N) de la cola, alinea automáticamente el activeWorkspace de tu sesión al de la tarea y devuelve las instrucciones completas.',
+        inputSchema: {
+          id: z.number().int().min(1).describe('Número de tarea a reclamar (ej. 1).'),
+          force: z.boolean().optional().describe('Permitir reasignar si ya estaba in_progress en otra sesión.')
+        },
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }
+      },
+      (args) => taskQueue.claimTask({
+        id: args.id,
+        force: Boolean(args.force),
+        sessionKey,
+        clientLabel,
+        harness
+      })
+    );
+
+    registerSafeTool(
+      server,
+      'task_complete',
+      {
+        title: 'Completar Tarea Delegada',
+        description: 'Cierra una tarea (#N) reportando resumen, archivos modificados y resultado de verificación para que el orquestador revise.',
+        inputSchema: {
+          id: z.number().int().min(1).describe('Número de tarea a cerrar.'),
+          summary: z.string().describe('Resumen claro de lo implementado o hallazgos.'),
+          status: z.enum(['completed', 'failed', 'cancelled']).optional().describe('Estado final (defecto completed).'),
+          filesModified: z.array(z.string()).optional().describe('Lista de rutas relativas modificadas.'),
+          verificationResult: z.string().optional().describe('Resultado de pruebas o comandos de verificación.')
+        },
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }
+      },
+      (args) => taskQueue.completeTask({
+        ...args,
+        sessionKey,
+        clientLabel
+      })
+    );
+
+    registerSafeTool(
+      server,
+      'task_get',
+      {
+        title: 'Consultar Detalle de Tarea',
+        description: 'Obtiene el detalle completo y resultado de una tarea (#N) de la cola.',
+        inputSchema: {
+          id: z.number().int().min(1).describe('Número de tarea.')
+        },
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
+      },
+      (args) => taskQueue.getTask(args.id)
+    );
+  }
+
+  // BYOK Subagent Runner tools (OpenAI-compatible providers configured in /admin)
+  if (subagentRunner) {
+    registerSafeTool(
+      server,
+      'subagent_list_providers',
+      {
+        title: 'Listar Subagentes BYOK',
+        description: 'Muestra si el ejecutor BYOK está activo, el proveedor por defecto y los modelos configurados (sin exponer API keys).',
+        inputSchema: {},
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
+      },
+      () => subagentRunner.listPublicProviders()
+    );
+
+    registerSafeTool(
+      server,
+      'subagent_run',
+      {
+        title: 'Ejecutar Subagente BYOK',
+        description: 'Delega una tarea (directa o por taskId de la cola) a un subagente ejecutor BYOK (DeepSeek, OpenRouter, Gemini API, Ollama, etc.) sobre el workspace activo.',
+        inputSchema: {
+          task: z.string().optional().describe('Instrucción directa para el subagente (opcional si pasas taskId).'),
+          taskId: z.number().int().min(1).optional().describe('Número de tarea en la cola (#N) para reclamar, ejecutar y cerrar automáticamente.'),
+          provider: z.string().optional().describe('ID o nombre del proveedor BYOK configurado en /admin (por defecto el predeterminado).'),
+          model: z.string().optional().describe('Modelo específico a usar (sobrescribe el modelo por defecto del proveedor).'),
+          toolset: z.enum(['readonly', 'code', 'code_with_operator']).optional().describe('Perfil de herramientas (defecto "code").'),
+          maxSteps: z.number().int().min(1).max(40).optional().describe('Límite de rondas tool-calling (1-40).'),
+          systemPrompt: z.string().optional().describe('Instrucciones adicionales de sistema para el subagente.')
+        },
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }
+      },
+      (args) => subagentRunner.runTask({
+        ...args,
+        harness,
+        operatorBridge,
+        operatorTools,
+        sessionKey,
+        clientLabel
+      })
     );
   }
 

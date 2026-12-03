@@ -128,7 +128,20 @@ async function readWindowsAccent() {
 /**
  * Creates a strictly localhost-only web UI and JSON/SSE API router at /admin.
  */
-export function createLocalAdminRouter({ configManager, authService, tunnelManager, operatorBridge, processManager, handoffManager, sessionStore, getTunnelUrl, onShutdown }) {
+export function createLocalAdminRouter({
+  configManager,
+  authService,
+  tunnelManager,
+  operatorBridge,
+  processManager,
+  handoffManager,
+  taskQueue,
+  subagentRunner,
+  harness,
+  sessionStore,
+  getTunnelUrl,
+  onShutdown
+}) {
   const router = express.Router();
   const COOKIE_NAME = 'gemini_mcp_admin';
   let portRestartRequired = false;
@@ -300,6 +313,20 @@ export function createLocalAdminRouter({ configManager, authService, tunnelManag
             trails: [],
             trailsDetailed: [],
             checkpointsDetailed: []
+          },
+      tasks: taskQueue
+        ? taskQueue.getAdminSummary()
+        : {
+            pendingCount: 0,
+            inProgressCount: 0,
+            completedCount: 0,
+            tasks: []
+          },
+      subagents: subagentRunner
+        ? subagentRunner.listPublicProviders()
+        : {
+            presets: [],
+            config: configManager.getPublicSubagentsConfig()
           },
       workspaces: {
         active: cfg.activeWorkspace,
@@ -915,6 +942,136 @@ export function createLocalAdminRouter({ configManager, authService, tunnelManag
     }
     tunnelManager?.notifyStateChange?.();
     return res.json({ ok: true, removed, pruned, state: buildFullState() });
+  });
+
+  router.post('/api/tasks', (req, res) => {
+    if (!taskQueue) {
+      return res.status(501).json({ error: 'TaskQueueManager no disponible.' });
+    }
+    const b = req.body || {};
+    try {
+      const created = taskQueue.enqueueTask({
+        title: b.title,
+        instructions: b.instructions,
+        workspace: b.workspace || '',
+        files: Array.isArray(b.files) ? b.files : [],
+        verification: b.verification || '',
+        sessionKey: 'admin-panel',
+        clientLabel: 'Admin Panel',
+        activeWorkspace: configManager.get().activeWorkspace
+      });
+      tunnelManager?.notifyStateChange?.();
+      return res.json({ ...created, state: buildFullState() });
+    } catch (error) {
+      return res.status(400).json({ error: error.message });
+    }
+  });
+
+  router.get('/api/tasks/:id/prompt', (req, res) => {
+    if (!taskQueue) {
+      return res.status(501).json({ error: 'TaskQueueManager no disponible.' });
+    }
+    try {
+      const task = taskQueue.getTask(Number(req.params.id));
+      return res.json({ ok: true, prompt: task.claimPrompt, task });
+    } catch (error) {
+      return res.status(404).json({ error: error.message });
+    }
+  });
+
+  router.post('/api/tasks/:id/run', async (req, res) => {
+    if (!taskQueue || !subagentRunner || !harness) {
+      return res.status(501).json({ error: 'SubagentRunner no disponible.' });
+    }
+    const b = req.body || {};
+    try {
+      const adminHarness = harness.forSession('admin-panel', 'Admin Panel');
+      const clientOperator = typeof operatorBridge?.forClient === 'function'
+        ? operatorBridge.forClient('admin-panel', 'Admin Panel')
+        : operatorBridge;
+      const operatorTools = clientOperator ? await clientOperator.getTools() : [];
+      const result = await subagentRunner.runTask({
+        taskId: Number(req.params.id),
+        provider: b.provider || '',
+        model: b.model || '',
+        toolset: b.toolset || 'code',
+        maxSteps: b.maxSteps,
+        harness: adminHarness,
+        operatorBridge: clientOperator,
+        operatorTools,
+        sessionKey: 'admin-panel',
+        clientLabel: 'Admin Panel'
+      });
+      tunnelManager?.notifyStateChange?.();
+      return res.json({ ok: true, result, state: buildFullState() });
+    } catch (error) {
+      tunnelManager?.notifyStateChange?.();
+      return res.status(400).json({ error: error.message, state: buildFullState() });
+    }
+  });
+
+  router.post('/api/tasks/clear-completed', (_req, res) => {
+    if (!taskQueue) {
+      return res.status(501).json({ error: 'TaskQueueManager no disponible.' });
+    }
+    const result = taskQueue.clearCompleted();
+    tunnelManager?.notifyStateChange?.();
+    return res.json({ ok: true, ...result, state: buildFullState() });
+  });
+
+  router.delete('/api/tasks/:id', (req, res) => {
+    if (!taskQueue) {
+      return res.status(501).json({ error: 'TaskQueueManager no disponible.' });
+    }
+    try {
+      taskQueue.deleteTask(Number(req.params.id));
+      tunnelManager?.notifyStateChange?.();
+      return res.json({ ok: true, state: buildFullState() });
+    } catch (error) {
+      return res.status(404).json({ error: error.message });
+    }
+  });
+
+  router.post('/api/subagents/config', (req, res) => {
+    try {
+      const updated = configManager.updateSubagentsConfig(req.body || {});
+      tunnelManager?.notifyStateChange?.();
+      return res.json({ ok: true, subagents: updated, state: buildFullState() });
+    } catch (error) {
+      return res.status(400).json({ error: error.message });
+    }
+  });
+
+  router.post('/api/subagents/providers', (req, res) => {
+    try {
+      const updated = configManager.upsertSubagentProvider(req.body || {});
+      tunnelManager?.notifyStateChange?.();
+      return res.json({ ok: true, subagents: updated, state: buildFullState() });
+    } catch (error) {
+      return res.status(400).json({ error: error.message });
+    }
+  });
+
+  router.delete('/api/subagents/providers/:id', (req, res) => {
+    try {
+      const updated = configManager.deleteSubagentProvider(req.params.id);
+      tunnelManager?.notifyStateChange?.();
+      return res.json({ ok: true, subagents: updated, state: buildFullState() });
+    } catch (error) {
+      return res.status(404).json({ error: error.message });
+    }
+  });
+
+  router.post('/api/subagents/providers/:id/test', async (req, res) => {
+    if (!subagentRunner) {
+      return res.status(501).json({ error: 'SubagentRunner no disponible.' });
+    }
+    try {
+      const test = await subagentRunner.testProvider(req.params.id);
+      return res.json(test);
+    } catch (error) {
+      return res.status(400).json({ ok: false, error: error.message });
+    }
   });
 
   router.post('/api/auth/revoke-all', (req, res) => {

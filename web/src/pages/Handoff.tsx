@@ -13,7 +13,7 @@ import { SettingsCard, SettingsGroup } from '../ui/Settings';
 import { StatusGlyph } from '../ui/Status';
 import { pushToast } from '../ui/Toast';
 
-export function HandoffPage() {
+export function HandoffPage({ embedded = false }: { embedded?: boolean } = {}) {
   const s = stateSignal.value;
   const lang = languageSignal.value;
   const [note, setNote] = useState('');
@@ -29,7 +29,7 @@ export function HandoffPage() {
   if (!s) {
     return (
       <div>
-        <PageHeader title={t('nav.handoff')} />
+        {!embedded ? <PageHeader title={t('nav.handoff')} /> : null}
       </div>
     );
   }
@@ -120,7 +120,7 @@ export function HandoffPage() {
 
   return (
     <div>
-      <PageHeader title={t('nav.handoff')} />
+      {!embedded ? <PageHeader title={t('nav.handoff')} /> : null}
 
       <SettingsGroup
         title={t('handoff.groupTrails')}

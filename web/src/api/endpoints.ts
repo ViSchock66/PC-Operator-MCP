@@ -4,6 +4,7 @@ import type {
   FullControlConfig,
   Language,
   ManagedProcess,
+  SubagentsConfigPublic,
   ThemePreference,
   TunnelEnv,
   TunnelMode,
@@ -274,3 +275,61 @@ export interface AccentPalette {
 
 export const getSystemAccent = () =>
   api<{ ok: boolean; palette: AccentPalette | null }>('/admin/api/system/accent');
+
+export const createDelegatedTask = (payload: {
+  title: string;
+  instructions: string;
+  workspace?: string;
+  files?: string[];
+  verification?: string;
+}) => api<{ ok: boolean; claimPrompt: string; state: AdminState }>('/admin/api/tasks', { method: 'POST', body: payload });
+
+export const getTaskPrompt = (id: number) =>
+  api<{ ok: boolean; prompt: string }>(`/admin/api/tasks/${id}/prompt`);
+
+export const runTaskWithByok = (
+  id: number,
+  payload: { provider?: string; model?: string; toolset?: 'readonly' | 'code' | 'code_with_operator' } = {},
+) => api<{ ok: boolean; result?: unknown; state: AdminState }>(`/admin/api/tasks/${id}/run`, { method: 'POST', body: payload });
+
+export const deleteDelegatedTask = (id: number) =>
+  api<StateResponse>(`/admin/api/tasks/${id}`, { method: 'DELETE' });
+
+export const clearCompletedTasks = () =>
+  api<{ ok: boolean; removed: number; state: AdminState }>('/admin/api/tasks/clear-completed', {
+    method: 'POST',
+    body: {},
+  });
+
+export const saveSubagentsConfig = (payload: Partial<SubagentsConfigPublic>) =>
+  api<{ ok: boolean; subagents: SubagentsConfigPublic; state: AdminState }>(
+    '/admin/api/subagents/config',
+    { method: 'POST', body: payload },
+  );
+
+export const upsertSubagentProvider = (payload: {
+  id?: string;
+  name: string;
+  preset: string;
+  baseUrl: string;
+  apiKey?: string;
+  clearApiKey?: boolean;
+  defaultModel: string;
+  enabled?: boolean;
+}) =>
+  api<{ ok: boolean; subagents: SubagentsConfigPublic; state: AdminState }>(
+    '/admin/api/subagents/providers',
+    { method: 'POST', body: payload },
+  );
+
+export const deleteSubagentProvider = (id: string) =>
+  api<{ ok: boolean; subagents: SubagentsConfigPublic; state: AdminState }>(
+    `/admin/api/subagents/providers/${encodeURIComponent(id)}`,
+    { method: 'DELETE' },
+  );
+
+export const testSubagentProvider = (id: string) =>
+  api<{ ok: boolean; providerId?: string; model?: string; latencyMs?: number; reply?: string; error?: string }>(
+    `/admin/api/subagents/providers/${encodeURIComponent(id)}/test`,
+    { method: 'POST', body: {} },
+  );

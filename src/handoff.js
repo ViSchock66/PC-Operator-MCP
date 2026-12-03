@@ -25,7 +25,10 @@ const HANDOFF_IGNORED_TOOLS = new Set([
   'select_workspace',
   'list_dir',
   'process_list',
-  'use_skill'
+  'use_skill',
+  'task_list',
+  'task_get',
+  'subagent_list_providers'
 ]);
 
 const MUTATING_FILE_OPS = new Set(['write', 'edit', 'move', 'delete']);

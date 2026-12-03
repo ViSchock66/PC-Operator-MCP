@@ -2,8 +2,8 @@ import { useEffect, useRef } from 'preact/hooks';
 import { t } from './i18n';
 import { deriveTunnelStatus } from './lib/status';
 import { ActivityPage } from './pages/Activity';
+import { AgentsPage } from './pages/Agents';
 import { ConnectionPage } from './pages/Connection';
-import { HandoffPage } from './pages/Handoff';
 import { HomePage } from './pages/Home';
 import { ProcessesPage } from './pages/Processes';
 import { SettingsPage } from './pages/Settings';
@@ -33,7 +33,7 @@ export function App() {
     { id: 'connection', label: t('nav.connection'), icon: 'globe' },
     { id: 'workspaces', label: t('nav.workspaces'), icon: 'folder' },
     { id: 'processes', label: t('nav.processes'), icon: 'window_console' },
-    { id: 'handoff', label: t('nav.handoff'), icon: 'arrow_bidirectional_up_down' },
+    { id: 'agents', label: t('nav.agents'), icon: 'arrow_bidirectional_up_down' },
     { id: 'activity', label: t('nav.activity'), icon: 'pulse' },
   ];
 
@@ -53,7 +53,7 @@ export function App() {
           {page === 'connection' ? <ConnectionPage /> : null}
           {page === 'workspaces' ? <WorkspacesPage /> : null}
           {page === 'processes' ? <ProcessesPage /> : null}
-          {page === 'handoff' ? <HandoffPage /> : null}
+          {page === 'agents' ? <AgentsPage /> : null}
           {page === 'activity' ? <ActivityPage /> : null}
           {page === 'settings' ? <SettingsPage /> : null}
         </div>

@@ -101,6 +101,37 @@ function maskToken(token) {
   return `${str.slice(0, 10)}••••${str.slice(-4)}`;
 }
 
+function clampInt(value, fallback, min, max) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(Math.floor(n), max));
+}
+
+function normalizeSubagentProviders(list) {
+  if (!Array.isArray(list)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const raw of list) {
+    if (!raw || typeof raw !== 'object') continue;
+    const id = String(raw.id || '').trim();
+    const baseUrl = String(raw.baseUrl || '').trim();
+    const defaultModel = String(raw.defaultModel || '').trim();
+    if (!id || seen.has(id.toLowerCase()) || !baseUrl || !defaultModel) continue;
+    seen.add(id.toLowerCase());
+    out.push({
+      id,
+      name: String(raw.name || id).trim().slice(0, 64) || id,
+      preset: String(raw.preset || 'custom').trim().toLowerCase() || 'custom',
+      baseUrl: baseUrl.replace(/\/+$/, ''),
+      apiKey: String(raw.apiKey || ''),
+      defaultModel,
+      enabled: raw.enabled !== false,
+      createdAt: raw.createdAt || new Date().toISOString()
+    });
+  }
+  return out;
+}
+
 export function normalizeTunnelMode(mode) {
   const val = String(mode || '').trim().toLowerCase();
   if (TUNNEL_MODES.includes(val)) return val;
@@ -363,6 +394,15 @@ export class ConfigManager {
       ui: {
         language: normalizeLanguage(loaded.ui?.language || process.env.MCP_LANG, DEFAULT_LANGUAGE),
         theme: normalizeTheme(loaded.ui?.theme, DEFAULT_THEME)
+      },
+      subagents: {
+        enabled: Boolean(loaded.subagents?.enabled),
+        defaultProviderId: String(loaded.subagents?.defaultProviderId || ''),
+        maxStepsDefault: clampInt(loaded.subagents?.maxStepsDefault, 15, 1, 40),
+        timeoutMs: clampInt(loaded.subagents?.timeoutMs, 120000, 10000, 300000),
+        allowCommands: loaded.subagents?.allowCommands !== false,
+        allowOperator: Boolean(loaded.subagents?.allowOperator),
+        providers: normalizeSubagentProviders(loaded.subagents?.providers)
       }
     };
 
@@ -670,5 +710,175 @@ export class ConfigManager {
     }
     this.save();
     return { ...this.config.ui };
+  }
+
+  #ensureSubagentsConfig() {
+    if (!this.config.subagents) {
+      this.config.subagents = {
+        enabled: false,
+        defaultProviderId: '',
+        maxStepsDefault: 15,
+        timeoutMs: 120000,
+        allowCommands: true,
+        allowOperator: false,
+        providers: []
+      };
+    }
+    if (!Array.isArray(this.config.subagents.providers)) {
+      this.config.subagents.providers = [];
+    }
+    return this.config.subagents;
+  }
+
+  getPublicSubagentsConfig() {
+    const sub = this.#ensureSubagentsConfig();
+    return {
+      enabled: Boolean(sub.enabled),
+      defaultProviderId: sub.defaultProviderId || '',
+      maxStepsDefault: sub.maxStepsDefault,
+      timeoutMs: sub.timeoutMs,
+      allowCommands: sub.allowCommands !== false,
+      allowOperator: Boolean(sub.allowOperator),
+      providers: sub.providers.map((p) => ({
+        id: p.id,
+        name: p.name,
+        preset: p.preset || 'custom',
+        baseUrl: p.baseUrl,
+        defaultModel: p.defaultModel,
+        enabled: p.enabled !== false,
+        hasApiKey: Boolean(p.apiKey),
+        apiKeyPreview: p.apiKey ? maskToken(p.apiKey) : '',
+        createdAt: p.createdAt || null
+      }))
+    };
+  }
+
+  getSubagentProvider(idOrName = '') {
+    const sub = this.#ensureSubagentsConfig();
+    const query = String(idOrName || '').trim().toLowerCase();
+    if (!query) {
+      if (sub.defaultProviderId) {
+        const def = sub.providers.find((p) => p.id.toLowerCase() === sub.defaultProviderId.toLowerCase() && p.enabled !== false);
+        if (def) return { ...def };
+      }
+      const first = sub.providers.find((p) => p.enabled !== false);
+      return first ? { ...first } : null;
+    }
+    const found = sub.providers.find(
+      (p) => p.id.toLowerCase() === query || p.name.toLowerCase() === query || p.preset.toLowerCase() === query
+    );
+    return found ? { ...found } : null;
+  }
+
+  updateSubagentsConfig(patch = {}) {
+    const sub = this.#ensureSubagentsConfig();
+    if (typeof patch.enabled === 'boolean') sub.enabled = patch.enabled;
+    if (typeof patch.allowCommands === 'boolean') sub.allowCommands = patch.allowCommands;
+    if (typeof patch.allowOperator === 'boolean') sub.allowOperator = patch.allowOperator;
+    if (patch.maxStepsDefault !== undefined) {
+      sub.maxStepsDefault = clampInt(patch.maxStepsDefault, sub.maxStepsDefault || 15, 1, 40);
+    }
+    if (patch.timeoutMs !== undefined) {
+      sub.timeoutMs = clampInt(patch.timeoutMs, sub.timeoutMs || 120000, 10000, 300000);
+    }
+    if (patch.defaultProviderId !== undefined) {
+      const nextId = String(patch.defaultProviderId || '').trim();
+      if (!nextId) {
+        sub.defaultProviderId = '';
+      } else {
+        const exists = sub.providers.some((p) => p.id === nextId);
+        if (!exists) {
+          throw new Error(`Proveedor BYOK no encontrado: ${nextId}`);
+        }
+        sub.defaultProviderId = nextId;
+      }
+    }
+    this.save();
+    return this.getPublicSubagentsConfig();
+  }
+
+  upsertSubagentProvider(input = {}) {
+    const sub = this.#ensureSubagentsConfig();
+    const rawBaseUrl = String(input.baseUrl || '').trim();
+    if (!rawBaseUrl) {
+      throw new Error('La URL base (baseUrl) es obligatoria.');
+    }
+    let parsedUrl;
+    try {
+      parsedUrl = new URL(rawBaseUrl);
+    } catch {
+      throw new Error(`URL base inválida: ${rawBaseUrl}`);
+    }
+    if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+      throw new Error('La URL base debe usar http:// o https://.');
+    }
+    const normalizedBaseUrl = rawBaseUrl.replace(/\/+$/, '');
+    const defaultModel = String(input.defaultModel || '').trim();
+    if (!defaultModel) {
+      throw new Error('El modelo por defecto (defaultModel) es obligatorio.');
+    }
+    const name = String(input.name || input.preset || 'Proveedor BYOK').trim().slice(0, 64);
+    const preset = String(input.preset || 'custom').trim().toLowerCase() || 'custom';
+    const rawId = String(input.id || '').trim();
+    const existingIndex = rawId ? sub.providers.findIndex((p) => p.id === rawId) : -1;
+
+    if (existingIndex >= 0) {
+      const existing = sub.providers[existingIndex];
+      const nextApiKey = input.clearApiKey
+        ? ''
+        : (typeof input.apiKey === 'string' && input.apiKey.trim() !== ''
+            ? input.apiKey.trim()
+            : existing.apiKey);
+      sub.providers[existingIndex] = {
+        ...existing,
+        name: name || existing.name,
+        preset,
+        baseUrl: normalizedBaseUrl,
+        apiKey: nextApiKey,
+        defaultModel,
+        enabled: input.enabled !== undefined ? Boolean(input.enabled) : existing.enabled
+      };
+    } else {
+      const slugBase = (rawId || preset || name || 'provider')
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 24) || 'provider';
+      let id = slugBase;
+      if (sub.providers.some((p) => p.id === id)) {
+        id = `${slugBase}-${crypto.randomBytes(2).toString('hex')}`;
+      }
+      sub.providers.push({
+        id,
+        name: name || id,
+        preset,
+        baseUrl: normalizedBaseUrl,
+        apiKey: typeof input.apiKey === 'string' ? input.apiKey.trim() : '',
+        defaultModel,
+        enabled: input.enabled !== false,
+        createdAt: new Date().toISOString()
+      });
+      if (!sub.defaultProviderId) {
+        sub.defaultProviderId = id;
+      }
+    }
+
+    this.save();
+    return this.getPublicSubagentsConfig();
+  }
+
+  deleteSubagentProvider(id) {
+    const sub = this.#ensureSubagentsConfig();
+    const targetId = String(id || '').trim();
+    const before = sub.providers.length;
+    sub.providers = sub.providers.filter((p) => p.id !== targetId);
+    if (sub.providers.length === before) {
+      throw new Error(`Proveedor BYOK no encontrado: ${targetId}`);
+    }
+    if (sub.defaultProviderId === targetId) {
+      sub.defaultProviderId = sub.providers[0]?.id || '';
+    }
+    this.save();
+    return this.getPublicSubagentsConfig();
   }
 }
