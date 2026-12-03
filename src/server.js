@@ -132,7 +132,8 @@ export async function createMcpAppServer(options = {}) {
     stateNotifyTimer.unref?.();
   };
 
-  const createMcpEndpointHandler = ({ forceGeminiRoute = false } = {}) => async (req, res) => {
+  const createMcpEndpointHandler = ({ forceGeminiRoute = false, toolProfile = 'full' } = {}) => async (req, res) => {
+    const isAgentsProfile = toolProfile === 'agents';
     if (req.method !== 'POST') {
       res.setHeader('Allow', 'POST');
       return res.status(405).json({
@@ -160,13 +161,16 @@ export async function createMcpAppServer(options = {}) {
       ? req.body
       : (req.body && typeof req.body === 'object' ? [req.body] : []);
     const reqPath = (req.originalUrl || req.url || req.path || '/mcp').split('?')[0];
-    const totalToolsCount =
-      15 +
-      (handoffManager ? 3 : 0) +
-      (processManager ? 5 : 0) +
-      (taskQueue ? 5 : 0) +
-      (subagentRunner ? 2 : 0) +
-      operatorTools.length;
+    const totalToolsCount = isAgentsProfile
+      ? (handoffManager ? 3 : 0) +
+        (taskQueue ? 5 : 0) +
+        (subagentRunner ? 2 : 0)
+      : 15 +
+        (handoffManager ? 3 : 0) +
+        (processManager ? 5 : 0) +
+        (taskQueue ? 5 : 0) +
+        (subagentRunner ? 2 : 0) +
+        operatorTools.length;
     for (const msg of rpcMessages) {
       if (!msg || typeof msg !== 'object') continue;
       if (msg.method === 'initialize') {
@@ -179,7 +183,7 @@ export async function createMcpAppServer(options = {}) {
         tunnelManager.log(
           'ok',
           'mcp',
-          `[${clientLabel}] tools/list en ${reqPath} (${totalToolsCount} tools, ${isGeminiClient ? 'anotaciones compat Gemini (no restringe herramientas)' : 'annotations reales'})`
+          `[${clientLabel}] tools/list en ${reqPath} (${totalToolsCount} tools${isAgentsProfile ? ', perfil agents' : ''}, ${isGeminiClient ? 'anotaciones compat Gemini (no restringe herramientas)' : 'annotations reales'})`
         );
       }
     }
@@ -195,6 +199,7 @@ export async function createMcpAppServer(options = {}) {
       sessionKey,
       clientLabel,
       isGeminiClient,
+      toolProfile,
       onToolEvent: ({ tool, args, ok, durationMs, error }) => {
         sessionStore.touch(sessionKey, { clientLabel, tool });
         handoffManager?.recordToolCall({
@@ -261,6 +266,9 @@ export async function createMcpAppServer(options = {}) {
 
   app.options('/mcp/gemini/:slot', validateGeminiSlot, mcpCors, endPreflight);
   app.all('/mcp/gemini/:slot', validateGeminiSlot, mcpCors, authService.requireBearerMiddleware(), express.json({ limit: '4mb' }), createMcpEndpointHandler({ forceGeminiRoute: true }));
+
+  app.options('/mcp/agents', mcpCors, endPreflight);
+  app.all('/mcp/agents', mcpCors, authService.requireBearerMiddleware({ resourcePath: '/mcp/agents' }), express.json({ limit: '4mb' }), createMcpEndpointHandler({ forceGeminiRoute: false, toolProfile: 'agents' }));
 
   const cfg = configManager.get();
   const listenPort = options.port !== undefined ? Number(options.port) : cfg.port;

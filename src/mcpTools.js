@@ -284,8 +284,10 @@ export function createWorkspaceMcpServer(harness, options = {}) {
   const skillCatalog = options.skillCatalog || new SkillCatalog({ configManager: harness?.configManager });
   const sessionKey = options.sessionKey || harness?.sessionKey || 'default';
   const clientLabel = options.clientLabel || harness?.clientLabel || 'MCP';
-  const hasOperator = Boolean(operatorBridge && operatorTools.length > 0);
-  const hasProcessManager = Boolean(processManager);
+  const toolProfile = options.toolProfile === 'agents' ? 'agents' : 'full';
+  const isAgentsProfile = toolProfile === 'agents';
+  const hasOperator = Boolean(!isAgentsProfile && operatorBridge && operatorTools.length > 0);
+  const hasProcessManager = Boolean(!isAgentsProfile && processManager);
   const hasHandoff = Boolean(handoffManager);
   const hasTaskQueue = Boolean(taskQueue);
   const hasSubagents = Boolean(subagentRunner);
@@ -413,6 +415,7 @@ export function createWorkspaceMcpServer(harness, options = {}) {
     })
   );
 
+  if (!isAgentsProfile) {
   registerSafeTool(
     server,
     'workspace_info',
@@ -651,6 +654,7 @@ export function createWorkspaceMcpServer(harness, options = {}) {
     },
     (args) => harness.gitHarness(args)
   );
+  }
 
   // Cross-model handoff tools (explicit checkpoints + automatic session tool-trail recovery)
   if (handoffManager) {
@@ -747,7 +751,7 @@ export function createWorkspaceMcpServer(harness, options = {}) {
   }
 
   // Persistent background daemons / interactive consoles (gated by Modo Control Total in /admin)
-  if (processManager) {
+  if (hasProcessManager) {
     registerSafeTool(
       server,
       'process_list',
@@ -954,6 +958,7 @@ export function createWorkspaceMcpServer(harness, options = {}) {
         inputSchema: {
           task: z.string().optional().describe('Instrucción directa para el subagente (opcional si pasas taskId).'),
           taskId: z.number().int().min(1).optional().describe('Número de tarea en la cola (#N) para reclamar, ejecutar y cerrar automáticamente.'),
+          workspace: z.string().optional().describe('Ruta o nombre de workspace autorizado donde ejecutará el subagente (opcional; por defecto el workspace activo).'),
           provider: z.string().optional().describe('ID o nombre del proveedor BYOK configurado en /admin (por defecto el predeterminado).'),
           model: z.string().optional().describe('Modelo específico a usar (sobrescribe el modelo por defecto del proveedor).'),
           toolset: z.enum(['readonly', 'code', 'code_with_operator']).optional().describe('Perfil de herramientas (defecto "code").'),

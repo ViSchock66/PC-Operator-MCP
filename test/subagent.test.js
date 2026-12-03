@@ -233,4 +233,101 @@ describe('SubagentRunner + TaskQueue integration', () => {
     assert.ok(!receivedToolNames.includes('write_file'));
     assert.ok(!receivedToolNames.includes('run_command'));
   });
+
+  it('exposes only agents-profile tools on /mcp/agents and supports workspace override in subagent_run', async () => {
+    const root = makeTempDir();
+    const wsA = path.join(root, 'ws_a');
+    const wsB = path.join(root, 'ws_b');
+    const dataDir = path.join(root, 'data');
+    fs.mkdirSync(wsA, { recursive: true });
+    fs.mkdirSync(wsB, { recursive: true });
+    fs.writeFileSync(path.join(wsB, 'target.txt'), 'desde ws_b\n', 'utf8');
+
+    let step = 0;
+    const mockServer = await startMockOpenAiServer((body) => {
+      step += 1;
+      if (step === 1) {
+        return {
+          model: body.model,
+          choices: [{
+            message: {
+              role: 'assistant',
+              content: null,
+              tool_calls: [{
+                id: 'call_ws_read',
+                type: 'function',
+                function: { name: 'read_file', arguments: JSON.stringify({ path: 'target.txt' }) }
+              }]
+            }
+          }]
+        };
+      }
+      const toolMsg = body.messages.find((m) => m.role === 'tool');
+      return {
+        model: body.model,
+        choices: [{ message: { role: 'assistant', content: `Leido: ${toolMsg?.content || ''}` } }]
+      };
+    });
+    cleanups.push(mockServer.close);
+
+    const appServer = await createMcpAppServer({
+      port: 0,
+      dataDir,
+      initialWorkspace: wsA,
+      operatorEnabled: false
+    });
+    cleanups.push(appServer.close);
+
+    appServer.configManager.addWorkspace(wsB);
+    appServer.configManager.updateSubagentsConfig({ enabled: true });
+    appServer.configManager.upsertSubagentProvider({
+      id: 'mock-agents',
+      name: 'Mock Agents',
+      preset: 'custom',
+      baseUrl: mockServer.url,
+      defaultModel: 'agents-model'
+    });
+
+    const { token } = appServer.configManager.createApiKey('antigravity-local');
+    const callAgents = async (method, params = {}) => {
+      const r = await fetch(`http://127.0.0.1:${appServer.port}/mcp/agents`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json, text/event-stream',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params })
+      });
+      return r.json();
+    };
+
+    const listRes = await callAgents('tools/list');
+    const toolNames = (listRes.result?.tools || []).map((t) => t.name).sort();
+    assert.deepEqual(toolNames, [
+      'handoff_list',
+      'handoff_resume',
+      'handoff_save',
+      'subagent_list_providers',
+      'subagent_run',
+      'task_claim',
+      'task_complete',
+      'task_enqueue',
+      'task_get',
+      'task_list'
+    ]);
+
+    const runRes = await callAgents('tools/call', {
+      name: 'subagent_run',
+      arguments: {
+        task: 'Lee target.txt',
+        workspace: 'ws_b',
+        toolset: 'readonly'
+      }
+    });
+    assert.equal(runRes.result?.isError, undefined);
+    const payload = JSON.parse(runRes.result.content[0].text);
+    assert.equal(payload.ok, true);
+    assert.match(payload.summary, /desde ws_b/);
+  });
 });

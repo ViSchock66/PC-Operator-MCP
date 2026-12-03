@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { redactSecrets } from './handoff.js';
 
 const MAX_TOOL_OUTPUT_CHARS = 16000;
@@ -368,6 +369,7 @@ export class SubagentRunner {
   async runTask({
     task = '',
     taskId = null,
+    workspace = '',
     provider: providerQuery = '',
     model: modelOverride = '',
     toolset = 'code',
@@ -438,6 +440,22 @@ export class SubagentRunner {
         taskParts.push(`Notas adicionales del orquestador: ${effectivePrompt}`);
       }
       effectivePrompt = taskParts.join('\n\n');
+    }
+
+    const requestedWorkspace = String(workspace || '').trim();
+    if (requestedWorkspace && harness && !claimedTask) {
+      let targetPath = requestedWorkspace;
+      if (!/[\\/]/.test(requestedWorkspace)) {
+        const allowed = this.configManager.get().allowedWorkspaces || [];
+        const byName = allowed.filter(
+          (w) => path.basename(w).toLowerCase() === requestedWorkspace.toLowerCase()
+        );
+        if (byName.length === 1) {
+          targetPath = byName[0];
+        }
+      }
+      const resolvedWorkspace = this.configManager.resolveAllowedWorkspace(targetPath);
+      harness.selectWorkspace(resolvedWorkspace);
     }
 
     if (!effectivePrompt) {
