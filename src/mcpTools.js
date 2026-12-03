@@ -963,7 +963,9 @@ export function createWorkspaceMcpServer(harness, options = {}) {
           model: z.string().optional().describe('Modelo específico a usar (sobrescribe el modelo por defecto del proveedor).'),
           toolset: z.enum(['readonly', 'code', 'code_with_operator']).optional().describe('Perfil de herramientas (defecto "code").'),
           maxSteps: z.number().int().min(1).max(40).optional().describe('Límite de rondas tool-calling (1-40).'),
-          systemPrompt: z.string().optional().describe('Instrucciones adicionales de sistema para el subagente.')
+          systemPrompt: z.string().optional().describe('Instrucciones adicionales de sistema para el subagente.'),
+          disableThinking: z.boolean().optional().describe('Desactiva razonamiento extendido (chat_template_kwargs.enable_thinking=false) para respuestas más rápidas (activo por defecto en preset nvidia).'),
+          async: z.boolean().optional().describe('Si es true, lanza el subagente en segundo plano y devuelve taskId al instante para consultar avance con task_get sin timeouts HTTP.')
         },
         annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }
       },

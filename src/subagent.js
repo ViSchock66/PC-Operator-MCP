@@ -25,6 +25,13 @@ export const SUBAGENT_PRESETS = {
     defaultModel: 'gemini-2.5-flash',
     requiresApiKey: true
   },
+  nvidia: {
+    id: 'nvidia',
+    name: 'NVIDIA NIM',
+    baseUrl: 'https://integrate.api.nvidia.com/v1',
+    defaultModel: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+    requiresApiKey: true
+  },
   ollama: {
     id: 'ollama',
     name: 'Ollama (Local)',
@@ -276,7 +283,7 @@ function buildOpenAiTools({ harness, operatorBridge, operatorTools, toolset, all
   return { defs, handlers };
 }
 
-async function callChatCompletions({ baseUrl, apiKey, preset, model, messages, tools, maxTokens, timeoutMs }) {
+async function callChatCompletions({ baseUrl, apiKey, preset, model, messages, tools, maxTokens, timeoutMs, disableThinking = false }) {
   const endpoint = `${String(baseUrl || '').replace(/\/+$/, '')}/chat/completions`;
   const headers = {
     'Content-Type': 'application/json'
@@ -293,7 +300,8 @@ async function callChatCompletions({ baseUrl, apiKey, preset, model, messages, t
     model,
     messages,
     ...(Array.isArray(tools) && tools.length > 0 ? { tools, tool_choice: 'auto' } : {}),
-    ...(Number.isFinite(maxTokens) ? { max_tokens: maxTokens } : {})
+    ...(Number.isFinite(maxTokens) ? { max_tokens: maxTokens } : {}),
+    ...(disableThinking ? { chat_template_kwargs: { enable_thinking: false } } : {})
   };
 
   const res = await fetch(endpoint, {
@@ -375,6 +383,8 @@ export class SubagentRunner {
     toolset = 'code',
     maxSteps = null,
     systemPrompt = '',
+    disableThinking = null,
+    async: runAsync = false,
     harness,
     operatorBridge = null,
     operatorTools = [],
@@ -404,6 +414,69 @@ export class SubagentRunner {
     const effectiveToolset = ['readonly', 'code', 'code_with_operator'].includes(toolset)
       ? toolset
       : 'code';
+    if (runAsync) {
+      let targetTaskId = taskId !== null && taskId !== undefined && taskId !== '' ? Number(taskId) : null;
+      if (!targetTaskId) {
+        if (!this.taskQueue) {
+          throw new Error('Modo async requiere TaskQueue disponible.');
+        }
+        const rawPrompt = String(task || '').trim();
+        if (!rawPrompt) {
+          throw new Error('Debes indicar task o taskId para ejecutar un subagente en modo async.');
+        }
+        let targetWorkspace = harness?.getActiveRoot?.() || '';
+        const reqWs = String(workspace || '').trim();
+        if (reqWs) {
+          let resolvedPath = reqWs;
+          if (!/[\\/]/.test(reqWs)) {
+            const allowed = this.configManager.get().allowedWorkspaces || [];
+            const byName = allowed.filter((w) => path.basename(w).toLowerCase() === reqWs.toLowerCase());
+            if (byName.length === 1) resolvedPath = byName[0];
+          }
+          targetWorkspace = this.configManager.resolveAllowedWorkspace(resolvedPath);
+        }
+        const created = this.taskQueue.enqueueTask({
+          title: rawPrompt.slice(0, 72),
+          instructions: rawPrompt,
+          workspace: targetWorkspace,
+          sessionKey,
+          clientLabel,
+          activeWorkspace: harness?.getActiveRoot?.() || ''
+        });
+        targetTaskId = created.task.id;
+      }
+      setImmediate(() => {
+        this.runTask({
+          task,
+          taskId: targetTaskId,
+          workspace,
+          provider: providerQuery,
+          model: modelOverride,
+          toolset: effectiveToolset,
+          maxSteps,
+          systemPrompt,
+          disableThinking,
+          async: false,
+          harness,
+          operatorBridge,
+          operatorTools,
+          sessionKey,
+          clientLabel
+        }).catch((err) => {
+          this.logger?.('error', 'subagent', `[${clientLabel}] Error en subagente async (tarea #${targetTaskId}): ${err?.message || err}`);
+        });
+      });
+      return {
+        ok: true,
+        started: true,
+        async: true,
+        taskId: targetTaskId,
+        provider: provider.id,
+        model: activeModel,
+        toolset: effectiveToolset
+      };
+    }
+
     const effectiveMaxSteps = Math.max(
       1,
       Math.min(Number(maxSteps) || subCfg.maxStepsDefault || 15, 40)
@@ -517,7 +590,10 @@ export class SubagentRunner {
           model: activeModel,
           messages,
           tools,
-          timeoutMs: Math.min(60000, timeoutMs)
+          timeoutMs: Math.min(60000, timeoutMs),
+          disableThinking: disableThinking !== null && disableThinking !== undefined
+            ? Boolean(disableThinking)
+            : Boolean(provider.disableThinking || provider.preset === 'nvidia')
         });
 
         if (response.usage) {

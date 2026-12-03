@@ -330,4 +330,83 @@ describe('SubagentRunner + TaskQueue integration', () => {
     assert.equal(payload.ok, true);
     assert.match(payload.summary, /desde ws_b/);
   });
+
+  it('exposes nvidia preset, sends disableThinking flag, and supports async: true background execution', async () => {
+    const root = makeTempDir();
+    const ws = path.join(root, 'ws_async');
+    const dataDir = path.join(root, 'data');
+    fs.mkdirSync(ws, { recursive: true });
+
+    let capturedBody = null;
+    const mockServer = await startMockOpenAiServer((body) => {
+      capturedBody = body;
+      return {
+        model: body.model,
+        choices: [{ message: { role: 'assistant', content: 'Async Nemotron OK.' } }]
+      };
+    });
+    cleanups.push(mockServer.close);
+
+    const appServer = await createMcpAppServer({
+      port: 0,
+      dataDir,
+      initialWorkspace: ws,
+      operatorEnabled: false
+    });
+    cleanups.push(appServer.close);
+
+    appServer.configManager.updateSubagentsConfig({ enabled: true });
+    appServer.configManager.upsertSubagentProvider({
+      id: 'nvidia',
+      name: 'NVIDIA NIM',
+      preset: 'nvidia',
+      baseUrl: mockServer.url,
+      defaultModel: 'nvidia/nemotron-3.5-super-vl-120b-a12b'
+    });
+
+    const { token } = appServer.configManager.createApiKey('async-client');
+    const callAgents = async (method, params = {}) => {
+      const r = await fetch(`http://127.0.0.1:${appServer.port}/mcp/agents`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json, text/event-stream',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params })
+      });
+      return r.json();
+    };
+
+    const provRes = await callAgents('tools/call', { name: 'subagent_list_providers', arguments: {} });
+    const provData = JSON.parse(provRes.result.content[0].text);
+    assert.ok(provData.presets.some((p) => p.id === 'nvidia'));
+
+    const startRes = await callAgents('tools/call', {
+      name: 'subagent_run',
+      arguments: { task: 'Prueba async', provider: 'nvidia', async: true }
+    });
+    assert.equal(startRes.result?.isError, undefined);
+    const startPayload = JSON.parse(startRes.result.content[0].text);
+    assert.equal(startPayload.ok, true);
+    assert.equal(startPayload.started, true);
+    assert.equal(startPayload.async, true);
+    assert.ok(startPayload.taskId >= 1);
+
+    // Poll task_get until background completion
+    let taskState = null;
+    for (let i = 0; i < 20; i++) {
+      const getRes = await callAgents('tools/call', {
+        name: 'task_get',
+        arguments: { id: startPayload.taskId }
+      });
+      taskState = JSON.parse(getRes.result.content[0].text);
+      if (taskState.status === 'completed' || taskState.status === 'failed') break;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+
+    assert.equal(taskState?.status, 'completed');
+    assert.match(taskState?.result?.summary || '', /Async Nemotron OK/);
+    assert.deepEqual(capturedBody?.chat_template_kwargs, { enable_thinking: false });
+  });
 });
