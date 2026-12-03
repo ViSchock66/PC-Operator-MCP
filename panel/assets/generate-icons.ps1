@@ -1,4 +1,4 @@
-$ErrorActionPreference = "Stop"
+﻿$ErrorActionPreference = "Stop"
 
 Add-Type -AssemblyName System.Drawing
 
@@ -7,20 +7,7 @@ $panelDir = Split-Path -Parent $assetsDir
 $rootDir = Split-Path -Parent $panelDir
 $publicDir = Join-Path $rootDir "web\public"
 
-function Add-RoundedRectPath {
-  param(
-    [System.Drawing.Drawing2D.GraphicsPath]$Path,
-    [float]$X, [float]$Y, [float]$W, [float]$H, [float]$R
-  )
-  $d = $R * 2
-  $Path.AddArc($X, $Y, $d, $d, 180, 90)
-  $Path.AddArc($X + $W - $d, $Y, $d, $d, 270, 90)
-  $Path.AddArc($X + $W - $d, $Y + $H - $d, $d, $d, 0, 90)
-  $Path.AddArc($X, $Y + $H - $d, $d, $d, 90, 90)
-  $Path.CloseFigure()
-}
-
-function New-BridgeChipBitmap {
+function New-McpEpomakerBitmap {
   param([int]$Size)
 
   $bmp = New-Object System.Drawing.Bitmap($Size, $Size, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
@@ -30,64 +17,77 @@ function New-BridgeChipBitmap {
   $g.Clear([System.Drawing.Color]::Transparent)
 
   $s = $Size / 32.0
+  $frameW = [Math]::Max(1.3, 1.8 * $s)
+  $letterW = [Math]::Max(1.35, 1.9 * $s)
 
-  # Outer graphite squircle
-  $bgPath = New-Object System.Drawing.Drawing2D.GraphicsPath
-  Add-RoundedRectPath -Path $bgPath -X (1.5 * $s) -Y (1.5 * $s) -W (29.0 * $s) -H (29.0 * $s) -R (7.0 * $s)
-  $bgBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 24, 24, 27))
-  $borderPen = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(255, 63, 63, 70), [Math]::Max(1.0, 1.3 * $s))
-  $g.FillPath($bgBrush, $bgPath)
-  $g.DrawPath($borderPen, $bgPath)
+  $grayFramePen = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(255, 228, 228, 231), $frameW)
+  $grayFramePen.StartCap = [System.Drawing.Drawing2D.LineCap]::Square
+  $grayFramePen.EndCap = [System.Drawing.Drawing2D.LineCap]::Square
+  $grayFramePen.LineJoin = [System.Drawing.Drawing2D.LineJoin]::Miter
 
-  # Top bridge bracket
-  $topPen = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(255, 244, 244, 245), [Math]::Max(1.4, 1.9 * $s))
-  $topPen.StartCap = [System.Drawing.Drawing2D.LineCap]::Round
-  $topPen.EndCap = [System.Drawing.Drawing2D.LineCap]::Round
-  $topPen.LineJoin = [System.Drawing.Drawing2D.LineJoin]::Round
-  $topPath = New-Object System.Drawing.Drawing2D.GraphicsPath
-  $topPath.AddLine(9.5 * $s, 13.0 * $s, 9.5 * $s, 8.5 * $s)
-  $topPath.AddLine(9.5 * $s, 8.5 * $s, 22.5 * $s, 8.5 * $s)
-  $topPath.AddLine(22.5 * $s, 8.5 * $s, 22.5 * $s, 13.0 * $s)
-  $g.DrawPath($topPen, $topPath)
+  $grayLetterPen = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(255, 228, 228, 231), $letterW)
+  $grayLetterPen.StartCap = [System.Drawing.Drawing2D.LineCap]::Square
+  $grayLetterPen.EndCap = [System.Drawing.Drawing2D.LineCap]::Square
+  $grayLetterPen.LineJoin = [System.Drawing.Drawing2D.LineJoin]::Miter
 
-  # Bottom bridge bracket
-  $botPen = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(255, 161, 161, 170), [Math]::Max(1.2, 1.8 * $s))
-  $botPen.StartCap = [System.Drawing.Drawing2D.LineCap]::Round
-  $botPen.EndCap = [System.Drawing.Drawing2D.LineCap]::Round
-  $botPen.LineJoin = [System.Drawing.Drawing2D.LineJoin]::Round
-  $botPath = New-Object System.Drawing.Drawing2D.GraphicsPath
-  $botPath.AddLine(9.5 * $s, 19.0 * $s, 9.5 * $s, 23.5 * $s)
-  $botPath.AddLine(9.5 * $s, 23.5 * $s, 22.5 * $s, 23.5 * $s)
-  $botPath.AddLine(22.5 * $s, 23.5 * $s, 22.5 * $s, 19.0 * $s)
-  $g.DrawPath($botPen, $botPath)
+  $orangePen = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(255, 249, 115, 22), $letterW)
+  $orangePen.StartCap = [System.Drawing.Drawing2D.LineCap]::Square
+  $orangePen.EndCap = [System.Drawing.Drawing2D.LineCap]::Square
+  $orangePen.LineJoin = [System.Drawing.Drawing2D.LineJoin]::Miter
 
-  # Center link bar
-  $midPen = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(255, 244, 244, 245), [Math]::Max(1.2, 1.8 * $s))
-  $midPen.StartCap = [System.Drawing.Drawing2D.LineCap]::Round
-  $midPen.EndCap = [System.Drawing.Drawing2D.LineCap]::Round
-  $g.DrawLine($midPen, 11.8 * $s, 16.0 * $s, 20.2 * $s, 16.0 * $s)
+  # 1. Sharp 90-degree Epomaker outer square frame with top sigil break & bottom P-stem break
+  # Top-left -> Left wall -> Bottom-left (stops before P stem)
+  $leftFrame = New-Object System.Drawing.Drawing2D.GraphicsPath
+  $leftFrame.AddLine(12.2 * $s, 2.4 * $s, 2.4 * $s, 2.4 * $s)
+  $leftFrame.AddLine(2.4 * $s, 2.4 * $s, 2.4 * $s, 29.6 * $s)
+  $leftFrame.AddLine(2.4 * $s, 29.6 * $s, 19.2 * $s, 29.6 * $s)
+  $g.DrawPath($grayFramePen, $leftFrame)
 
-  # Left & right architectural square nodes
-  $nodeBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 244, 244, 245))
-  $leftNode = New-Object System.Drawing.Drawing2D.GraphicsPath
-  Add-RoundedRectPath -Path $leftNode -X (7.5 * $s) -Y (14.0 * $s) -W (4.0 * $s) -H (4.0 * $s) -R (1.2 * $s)
-  $g.FillPath($nodeBrush, $leftNode)
+  # Top-right -> Right wall -> Bottom-right (after P stem gap)
+  $rightFrame = New-Object System.Drawing.Drawing2D.GraphicsPath
+  $rightFrame.AddLine(19.8 * $s, 2.4 * $s, 29.6 * $s, 2.4 * $s)
+  $rightFrame.AddLine(29.6 * $s, 2.4 * $s, 29.6 * $s, 29.6 * $s)
+  $rightFrame.AddLine(29.6 * $s, 29.6 * $s, 25.4 * $s, 29.6 * $s)
+  $g.DrawPath($grayFramePen, $rightFrame)
 
-  $rightNode = New-Object System.Drawing.Drawing2D.GraphicsPath
-  Add-RoundedRectPath -Path $rightNode -X (20.5 * $s) -Y (14.0 * $s) -W (4.0 * $s) -H (4.0 * $s) -R (1.2 * $s)
-  $g.FillPath($nodeBrush, $rightNode)
+  # 2. Subtle sigil V-notch centered in the top border (warm orange)
+  $sigilNotch = New-Object System.Drawing.Drawing2D.GraphicsPath
+  $sigilNotch.AddLine(13.4 * $s, 2.4 * $s, 16.0 * $s, 5.8 * $s)
+  $sigilNotch.AddLine(16.0 * $s, 5.8 * $s, 18.6 * $s, 2.4 * $s)
+  $g.DrawPath($orangePen, $sigilNotch)
 
-  $rightNode.Dispose()
-  $leftNode.Dispose()
-  $nodeBrush.Dispose()
-  $midPen.Dispose()
-  $botPath.Dispose()
-  $botPen.Dispose()
-  $topPath.Dispose()
-  $topPen.Dispose()
-  $borderPen.Dispose()
-  $bgBrush.Dispose()
-  $bgPath.Dispose()
+  # 3. Geometric "M" (light gray) with sharp central sigil V-dip
+  $mPath = New-Object System.Drawing.Drawing2D.GraphicsPath
+  $mPath.AddLine(5.8 * $s, 22.8 * $s, 5.8 * $s, 9.4 * $s)
+  $mPath.AddLine(5.8 * $s, 9.4 * $s, 9.2 * $s, 16.6 * $s)
+  $mPath.AddLine(9.2 * $s, 16.6 * $s, 12.6 * $s, 9.4 * $s)
+  $mPath.AddLine(12.6 * $s, 9.4 * $s, 12.6 * $s, 22.8 * $s)
+  $g.DrawPath($grayLetterPen, $mPath)
+
+  # 4. Geometric "C" (warm orange centerpiece)
+  $cPath = New-Object System.Drawing.Drawing2D.GraphicsPath
+  $cPath.AddLine(19.6 * $s, 9.4 * $s, 15.6 * $s, 9.4 * $s)
+  $cPath.AddLine(15.6 * $s, 9.4 * $s, 15.6 * $s, 22.8 * $s)
+  $cPath.AddLine(15.6 * $s, 22.8 * $s, 19.6 * $s, 22.8 * $s)
+  $g.DrawPath($orangePen, $cPath)
+
+  # 5. Geometric "P" (light gray) whose stem drops cleanly through the Epomaker bottom gap
+  $pStem = New-Object System.Drawing.Drawing2D.GraphicsPath
+  $pStem.AddLine(22.4 * $s, 29.6 * $s, 22.4 * $s, 9.4 * $s)
+  $pStem.AddLine(22.4 * $s, 9.4 * $s, 26.4 * $s, 9.4 * $s)
+  $pStem.AddLine(26.4 * $s, 9.4 * $s, 26.4 * $s, 16.2 * $s)
+  $pStem.AddLine(26.4 * $s, 16.2 * $s, 22.4 * $s, 16.2 * $s)
+  $g.DrawPath($grayLetterPen, $pStem)
+
+  $pStem.Dispose()
+  $cPath.Dispose()
+  $mPath.Dispose()
+  $sigilNotch.Dispose()
+  $rightFrame.Dispose()
+  $leftFrame.Dispose()
+  $orangePen.Dispose()
+  $grayLetterPen.Dispose()
+  $grayFramePen.Dispose()
   $g.Dispose()
 
   return $bmp
@@ -100,7 +100,7 @@ function Write-MultiSizeIco {
   )
   $frames = New-Object System.Collections.Generic.List[byte[]]
   foreach ($sz in $Sizes) {
-    $bmp = New-BridgeChipBitmap -Size $sz
+    $bmp = New-McpEpomakerBitmap -Size $sz
     $ms = New-Object System.IO.MemoryStream
     $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
     $frames.Add($ms.ToArray())
@@ -138,13 +138,13 @@ function Write-MultiSizeIco {
   $fs.Dispose()
 }
 
-$bmp32 = New-BridgeChipBitmap -Size 32
+$bmp32 = New-McpEpomakerBitmap -Size 32
 $bmp32.Save((Join-Path $publicDir "icon-32.png"), [System.Drawing.Imaging.ImageFormat]::Png)
 $bmp32.Dispose()
 
-$bmp192 = New-BridgeChipBitmap -Size 192
+$bmp192 = New-McpEpomakerBitmap -Size 192
 $bmp192.Save((Join-Path $publicDir "icon-192.png"), [System.Drawing.Imaging.ImageFormat]::Png)
 $bmp192.Dispose()
 
 Write-MultiSizeIco -OutPath (Join-Path $assetsDir "pc-operator.ico")
-Write-Output "Icons generated successfully."
+Write-Output "Epomaker MCP square icons generated successfully."

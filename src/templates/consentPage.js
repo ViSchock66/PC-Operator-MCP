@@ -1,4 +1,4 @@
-import { getServerMessages, normalizeLanguage } from '../i18n.js';
+﻿import { getServerMessages, normalizeLanguage } from '../i18n.js';
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -267,7 +267,7 @@ export function renderConsentPage({
   <main class="card">
     <div class="top-bar">
       <div class="head">
-        <img class="logo" src="/admin/assets/favicon.svg?v=4" alt="" width="24" height="24" />
+        <img class="logo" src="/admin/assets/favicon.svg?v=7" alt="" width="24" height="24" />
         <div>
           <h1>${escapeHtml(msg.heading)}</h1>
           <div class="sub">${escapeHtml(msg.subtitle)}</div>

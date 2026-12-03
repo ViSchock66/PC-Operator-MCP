@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -455,72 +455,87 @@ namespace PcOperatorTray
                 g.Clear(Color.Transparent);
 
                 float s = size / 32.0f;
-                using (GraphicsPath bg = RoundedRect(1.5f * s, 1.5f * s, 29.0f * s, 29.0f * s, 7.0f * s))
-                using (SolidBrush bgBrush = new SolidBrush(Color.FromArgb(24, 24, 27)))
-                using (Pen borderPen = new Pen(Color.FromArgb(63, 63, 70), Math.Max(1.0f, 1.3f * s)))
-                {
-                    g.FillPath(bgBrush, bg);
-                    g.DrawPath(borderPen, bg);
-                }
+                float frameW = Math.Max(1.3f, 1.8f * s);
+                float letterW = Math.Max(1.35f, 1.9f * s);
 
-                using (Pen topPen = new Pen(Color.FromArgb(244, 244, 245), Math.Max(1.4f, 1.9f * s)))
+                using (Pen grayFramePen = new Pen(Color.FromArgb(255, 228, 228, 231), frameW))
+                using (Pen grayLetterPen = new Pen(Color.FromArgb(255, 228, 228, 231), letterW))
+                using (Pen orangePen = new Pen(Color.FromArgb(255, 249, 115, 22), letterW))
+                using (Pen statusPen = new Pen(statusColor, letterW))
                 {
-                    topPen.StartCap = LineCap.Round;
-                    topPen.EndCap = LineCap.Round;
-                    topPen.LineJoin = LineJoin.Round;
-                    using (GraphicsPath topPath = new GraphicsPath())
+                    grayFramePen.StartCap = LineCap.Square;
+                    grayFramePen.EndCap = LineCap.Square;
+                    grayFramePen.LineJoin = LineJoin.Miter;
+
+                    grayLetterPen.StartCap = LineCap.Square;
+                    grayLetterPen.EndCap = LineCap.Square;
+                    grayLetterPen.LineJoin = LineJoin.Miter;
+
+                    orangePen.StartCap = LineCap.Square;
+                    orangePen.EndCap = LineCap.Square;
+                    orangePen.LineJoin = LineJoin.Miter;
+
+                    statusPen.StartCap = LineCap.Square;
+                    statusPen.EndCap = LineCap.Square;
+                    statusPen.LineJoin = LineJoin.Miter;
+
+                    // Epomaker-style sharp 90-degree square frame with top sigil break & bottom P-stem break
+                    using (GraphicsPath leftFrame = new GraphicsPath())
                     {
-                        topPath.AddLine(9.5f * s, 13.0f * s, 9.5f * s, 8.5f * s);
-                        topPath.AddLine(9.5f * s, 8.5f * s, 22.5f * s, 8.5f * s);
-                        topPath.AddLine(22.5f * s, 8.5f * s, 22.5f * s, 13.0f * s);
-                        g.DrawPath(topPen, topPath);
+                        leftFrame.AddLine(12.2f * s, 2.4f * s, 2.4f * s, 2.4f * s);
+                        leftFrame.AddLine(2.4f * s, 2.4f * s, 2.4f * s, 29.6f * s);
+                        leftFrame.AddLine(2.4f * s, 29.6f * s, 19.2f * s, 29.6f * s);
+                        g.DrawPath(grayFramePen, leftFrame);
                     }
-                }
 
-                using (Pen botPen = new Pen(Color.FromArgb(161, 161, 170), Math.Max(1.2f, 1.8f * s)))
-                {
-                    botPen.StartCap = LineCap.Round;
-                    botPen.EndCap = LineCap.Round;
-                    botPen.LineJoin = LineJoin.Round;
-                    using (GraphicsPath botPath = new GraphicsPath())
+                    using (GraphicsPath rightFrame = new GraphicsPath())
                     {
-                        botPath.AddLine(9.5f * s, 19.0f * s, 9.5f * s, 23.5f * s);
-                        botPath.AddLine(9.5f * s, 23.5f * s, 22.5f * s, 23.5f * s);
-                        botPath.AddLine(22.5f * s, 23.5f * s, 22.5f * s, 19.0f * s);
-                        g.DrawPath(botPen, botPath);
+                        rightFrame.AddLine(19.8f * s, 2.4f * s, 29.6f * s, 2.4f * s);
+                        rightFrame.AddLine(29.6f * s, 2.4f * s, 29.6f * s, 29.6f * s);
+                        rightFrame.AddLine(29.6f * s, 29.6f * s, 25.4f * s, 29.6f * s);
+                        g.DrawPath(grayFramePen, rightFrame);
                     }
-                }
 
-                using (Pen midPen = new Pen(Color.FromArgb(244, 244, 245), Math.Max(1.2f, 1.8f * s)))
-                {
-                    midPen.StartCap = LineCap.Round;
-                    midPen.EndCap = LineCap.Round;
-                    g.DrawLine(midPen, 11.8f * s, 16.0f * s, 20.2f * s, 16.0f * s);
-                }
+                    // Top sigil V-notch reflects live connection status (green / amber / red)
+                    using (GraphicsPath sigilNotch = new GraphicsPath())
+                    {
+                        sigilNotch.AddLine(13.4f * s, 2.4f * s, 16.0f * s, 5.8f * s);
+                        sigilNotch.AddLine(16.0f * s, 5.8f * s, 18.6f * s, 2.4f * s);
+                        g.DrawPath(statusPen, sigilNotch);
+                    }
 
-                using (SolidBrush nodeBrush = new SolidBrush(Color.FromArgb(244, 244, 245)))
-                using (GraphicsPath leftNode = RoundedRect(7.5f * s, 14.0f * s, 4.0f * s, 4.0f * s, 1.2f * s))
-                using (GraphicsPath rightNode = RoundedRect(20.5f * s, 14.0f * s, 4.0f * s, 4.0f * s, 1.2f * s))
-                {
-                    g.FillPath(nodeBrush, leftNode);
-                    g.FillPath(nodeBrush, rightNode);
-                }
+                    // Geometric "M" (light gray)
+                    using (GraphicsPath mPath = new GraphicsPath())
+                    {
+                        mPath.AddLine(5.8f * s, 22.8f * s, 5.8f * s, 9.4f * s);
+                        mPath.AddLine(5.8f * s, 9.4f * s, 9.2f * s, 16.6f * s);
+                        mPath.AddLine(9.2f * s, 16.6f * s, 12.6f * s, 9.4f * s);
+                        mPath.AddLine(12.6f * s, 9.4f * s, 12.6f * s, 22.8f * s);
+                        g.DrawPath(grayLetterPen, mPath);
+                    }
 
-                // Live status indicator dot in bottom-right corner
-                float dotRadius = Math.Max(3.2f, 5.0f * s);
-                float cx = size - dotRadius - 0.8f;
-                float cy = size - dotRadius - 0.8f;
-                using (SolidBrush ringBrush = new SolidBrush(Color.FromArgb(24, 24, 27)))
-                using (SolidBrush dotBrush = new SolidBrush(statusColor))
-                {
-                    float cut = dotRadius + Math.Max(1.3f, 1.7f * s);
-                    g.FillEllipse(ringBrush, cx - cut, cy - cut, cut * 2, cut * 2);
-                    g.FillEllipse(dotBrush, cx - dotRadius, cy - dotRadius, dotRadius * 2, dotRadius * 2);
+                    // Geometric "C" (warm orange centerpiece)
+                    using (GraphicsPath cPath = new GraphicsPath())
+                    {
+                        cPath.AddLine(19.6f * s, 9.4f * s, 15.6f * s, 9.4f * s);
+                        cPath.AddLine(15.6f * s, 9.4f * s, 15.6f * s, 22.8f * s);
+                        cPath.AddLine(15.6f * s, 22.8f * s, 19.6f * s, 22.8f * s);
+                        g.DrawPath(orangePen, cPath);
+                    }
+
+                    // Geometric "P" (light gray) dropping cleanly through the bottom frame break
+                    using (GraphicsPath pPath = new GraphicsPath())
+                    {
+                        pPath.AddLine(22.4f * s, 29.6f * s, 22.4f * s, 9.4f * s);
+                        pPath.AddLine(22.4f * s, 9.4f * s, 26.4f * s, 9.4f * s);
+                        pPath.AddLine(26.4f * s, 9.4f * s, 26.4f * s, 16.2f * s);
+                        pPath.AddLine(26.4f * s, 16.2f * s, 22.4f * s, 16.2f * s);
+                        g.DrawPath(grayLetterPen, pPath);
+                    }
                 }
             }
             return bmp;
         }
-
         private static GraphicsPath RoundedRect(float x, float y, float w, float h, float r)
         {
             GraphicsPath path = new GraphicsPath();
@@ -725,3 +740,6 @@ namespace PcOperatorTray
         }
     }
 }
+
+
+
