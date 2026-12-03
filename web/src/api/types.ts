@@ -285,6 +285,18 @@ export interface SubagentPreset {
   requiresApiKey: boolean;
 }
 
+export interface SubagentRuntimePublic {
+  status: 'idle' | 'running' | string;
+  activeCount: number;
+  totalRuns: number;
+  succeededRuns: number;
+  failedRuns: number;
+  totalTokens: number;
+  lastDurationMs?: number | null;
+  lastError?: string | null;
+  lastRunAt?: string | null;
+}
+
 export interface SubagentProviderPublic {
   id: string;
   name: string;
@@ -292,9 +304,17 @@ export interface SubagentProviderPublic {
   baseUrl: string;
   defaultModel: string;
   enabled: boolean;
+  role?: string;
+  systemPrompt?: string;
+  disableThinking?: boolean | null;
+  maxSteps?: number | null;
+  timeoutMs?: number | null;
+  temperature?: number | null;
+  maxTokens?: number | null;
   hasApiKey: boolean;
   apiKeyPreview: string;
   createdAt?: string | null;
+  runtime?: SubagentRuntimePublic;
 }
 
 export interface SubagentsConfigPublic {
@@ -309,6 +329,7 @@ export interface SubagentsConfigPublic {
 
 export interface SubagentsState {
   presets: SubagentPreset[];
+  activeRunsCount?: number;
   config: SubagentsConfigPublic;
 }
 

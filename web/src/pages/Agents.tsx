@@ -41,12 +41,14 @@ function TasksSubtab() {
   const tasksState = s.tasks || { pendingCount: 0, inProgressCount: 0, completedCount: 0, tasks: [] };
   const tasks = tasksState.tasks || [];
   const subCfg = s.subagents?.config;
-  const byokReady = Boolean(subCfg?.enabled && (subCfg?.providers || []).some((p) => p.enabled));
+  const enabledProviders = (subCfg?.providers || []).filter((p) => p.enabled);
+  const byokReady = Boolean(subCfg?.enabled && enabledProviders.length > 0);
 
   const [title, setTitle] = useState('');
   const [instructions, setInstructions] = useState('');
   const [workspace, setWorkspace] = useState('');
   const [verification, setVerification] = useState('');
+  const [selectedProvider, setSelectedProvider] = useState('');
   const [busyId, setBusyId] = useState<number | null>(null);
   const [busyForm, setBusyForm] = useState(false);
   const [expandedId, setExpandedId] = useState<number | null>(null);
@@ -92,7 +94,9 @@ function TasksSubtab() {
   const handleRunByok = async (task: TaskItem) => {
     setBusyId(task.id);
     try {
-      const res = await runTaskWithByok(task.id, {});
+      const res = await runTaskWithByok(task.id, {
+        provider: selectedProvider || undefined,
+      });
       applyStateUpdate(res.state);
       setExpandedId(task.id);
       pushToast(t('agents.toastByokDone', { id: task.id }));
@@ -177,9 +181,25 @@ function TasksSubtab() {
           running: tasksState.inProgressCount,
         })}
         action={
-          <Button onClick={handleClearCompleted} disabled={busyForm || tasks.length === 0}>
-            {t('agents.clearCompletedBtn')}
-          </Button>
+          <div class="flex flex-wrap items-center gap-2">
+            {enabledProviders.length > 0 ? (
+              <Select
+                ariaLabel={t('agents.taskProviderAuto')}
+                value={selectedProvider}
+                onValueChange={setSelectedProvider}
+                options={[
+                  { value: '', label: t('agents.taskProviderAuto') },
+                  ...enabledProviders.map((p) => ({
+                    value: p.id,
+                    label: `${p.name} (${p.id})`,
+                  })),
+                ]}
+              />
+            ) : null}
+            <Button onClick={handleClearCompleted} disabled={busyForm || tasks.length === 0}>
+              {t('agents.clearCompletedBtn')}
+            </Button>
+          </div>
         }
       >
         {tasks.length === 0 ? (
@@ -299,7 +319,14 @@ function ByokSubtab() {
   const [baseUrl, setBaseUrl] = useState('https://api.deepseek.com/v1');
   const [defaultModel, setDefaultModel] = useState('deepseek-chat');
   const [apiKey, setApiKey] = useState('');
-  const [maxSteps, setMaxSteps] = useState(String(cfg.maxStepsDefault || 15));
+  const [role, setRole] = useState('');
+  const [agentSystemPrompt, setAgentSystemPrompt] = useState('');
+  const [thinkingMode, setThinkingMode] = useState<'auto' | 'off' | 'on'>('auto');
+  const [agentMaxSteps, setAgentMaxSteps] = useState('');
+  const [agentTimeoutSec, setAgentTimeoutSec] = useState('');
+  const [agentTemp, setAgentTemp] = useState('');
+  const [maxSteps, setMaxSteps] = useState(String(cfg.maxStepsDefault || 20));
+  const [timeoutSec, setTimeoutSec] = useState(String(Math.round((cfg.timeoutMs || 240000) / 1000)));
   const [busy, setBusy] = useState(false);
   const [testingId, setTestingId] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<SubagentProviderPublic | null>(null);
@@ -353,6 +380,12 @@ function ByokSubtab() {
     setBaseUrl(p.baseUrl);
     setDefaultModel(p.defaultModel);
     setApiKey('');
+    setRole(p.role || '');
+    setAgentSystemPrompt(p.systemPrompt || '');
+    setThinkingMode(p.disableThinking === true ? 'off' : p.disableThinking === false ? 'on' : 'auto');
+    setAgentMaxSteps(p.maxSteps ? String(p.maxSteps) : '');
+    setAgentTimeoutSec(p.timeoutMs ? String(Math.round(p.timeoutMs / 1000)) : '');
+    setAgentTemp(p.temperature !== null && p.temperature !== undefined ? String(p.temperature) : '');
     setAvailableModels([]);
     setModelFilter('');
   };
@@ -360,6 +393,12 @@ function ByokSubtab() {
   const handleCancelEdit = () => {
     setEditingId(null);
     setApiKey('');
+    setRole('');
+    setAgentSystemPrompt('');
+    setThinkingMode('auto');
+    setAgentMaxSteps('');
+    setAgentTimeoutSec('');
+    setAgentTemp('');
     setAvailableModels([]);
     setModelFilter('');
   };
@@ -384,6 +423,9 @@ function ByokSubtab() {
     }
     setBusy(true);
     try {
+      const parsedMaxSteps = agentMaxSteps.trim() ? Number(agentMaxSteps) : null;
+      const parsedTimeoutMs = agentTimeoutSec.trim() ? Number(agentTimeoutSec) * 1000 : null;
+      const parsedTemp = agentTemp.trim() ? Number(agentTemp) : null;
       const res = await upsertSubagentProvider({
         id: editingId || undefined,
         name: name.trim() || preset,
@@ -391,10 +433,15 @@ function ByokSubtab() {
         baseUrl: baseUrl.trim(),
         defaultModel: defaultModel.trim(),
         apiKey: apiKey.trim() || undefined,
+        role: role.trim(),
+        systemPrompt: agentSystemPrompt.trim(),
+        disableThinking: thinkingMode === 'off' ? true : thinkingMode === 'on' ? false : null,
+        maxSteps: parsedMaxSteps !== null && Number.isFinite(parsedMaxSteps) ? parsedMaxSteps : null,
+        timeoutMs: parsedTimeoutMs !== null && Number.isFinite(parsedTimeoutMs) ? parsedTimeoutMs : null,
+        temperature: parsedTemp !== null && Number.isFinite(parsedTemp) ? parsedTemp : null,
       });
       applyStateUpdate(res.state);
-      setApiKey('');
-      setEditingId(null);
+      handleCancelEdit();
       pushToast(t('agents.toastProviderSaved'));
     } catch (err) {
       pushToast(err instanceof Error ? err.message : String(err), 'error');
@@ -490,7 +537,25 @@ function ByokSubtab() {
                 <TextField value={maxSteps} onValueChange={setMaxSteps} />
               </div>
               <Button
-                onClick={() => handleSaveConfig({ maxStepsDefault: Number(maxSteps) || 15 })}
+                onClick={() => handleSaveConfig({ maxStepsDefault: Number(maxSteps) || 20 })}
+                disabled={busy}
+              >
+                {t('agents.saveBtn')}
+              </Button>
+            </div>
+          }
+        />
+        <SettingsCard
+          icon="options"
+          title={t('agents.byokTimeoutTitle')}
+          description={t('agents.byokTimeoutDesc')}
+          action={
+            <div class="flex items-center gap-2">
+              <div class="w-24">
+                <TextField value={timeoutSec} onValueChange={setTimeoutSec} />
+              </div>
+              <Button
+                onClick={() => handleSaveConfig({ timeoutMs: (Number(timeoutSec) || 240) * 1000 })}
                 disabled={busy}
               >
                 {t('agents.saveBtn')}
@@ -570,6 +635,47 @@ function ByokSubtab() {
               </div>
             );
           })() : null}
+          <div class="grid gap-3 min-[760px]:grid-cols-2">
+            <TextField
+              value={role}
+              onValueChange={setRole}
+              placeholder={t('agents.agentRolePlaceholder')}
+            />
+            <div class="grid grid-cols-4 gap-2">
+              <Select
+                ariaLabel={t('agents.agentThinkingLabel')}
+                value={thinkingMode}
+                onValueChange={(v) => setThinkingMode((v as 'auto' | 'off' | 'on') || 'auto')}
+                options={[
+                  { value: 'auto', label: t('agents.agentThinkingAuto') },
+                  { value: 'off', label: t('agents.agentThinkingOff') },
+                  { value: 'on', label: t('agents.agentThinkingOn') },
+                ]}
+              />
+              <TextField
+                value={agentTemp}
+                onValueChange={setAgentTemp}
+                placeholder={t('agents.agentTempPlaceholder')}
+              />
+              <TextField
+                value={agentMaxSteps}
+                onValueChange={setAgentMaxSteps}
+                placeholder={t('agents.agentMaxStepsPlaceholder')}
+              />
+              <TextField
+                value={agentTimeoutSec}
+                onValueChange={setAgentTimeoutSec}
+                placeholder={t('agents.agentTimeoutPlaceholder')}
+              />
+            </div>
+          </div>
+          <textarea
+            value={agentSystemPrompt}
+            onInput={(e) => setAgentSystemPrompt((e.target as HTMLTextAreaElement).value)}
+            placeholder={t('agents.agentSystemPromptPlaceholder')}
+            rows={2}
+            class="w-full rounded border border-stroke-ctrl bg-ctrl px-3 py-2 text-[13px] text-fg outline-none focus:border-accent"
+          />
           <div class="flex flex-wrap items-center gap-2">
             <div class="min-w-[220px] flex-1">
               <TextField
@@ -600,14 +706,34 @@ function ByokSubtab() {
           cfg.providers.map((p) => {
             const isDefault = cfg.defaultProviderId === p.id;
             const isTesting = testingId === p.id;
+            const rt = p.runtime;
+            const isRunning = rt?.status === 'running' && (rt.activeCount || 0) > 0;
+            const metaParts = [
+              `id=${p.id}`,
+              p.role || '',
+              p.hasApiKey ? p.apiKeyPreview : t('agents.noApiKey'),
+              rt ? `${rt.totalRuns} runs` : '',
+              p.temperature !== null && p.temperature !== undefined ? `temp=${p.temperature}` : '',
+              p.maxSteps ? `steps=${p.maxSteps}` : '',
+              p.timeoutMs ? `${Math.round(p.timeoutMs / 1000)}s` : '',
+            ].filter(Boolean);
             return (
               <SettingsCard
                 key={p.id}
                 icon="key"
                 title={`${p.name} (${p.defaultModel})`}
-                description={`${p.baseUrl} · ${p.hasApiKey ? p.apiKeyPreview : t('agents.noApiKey')}`}
+                description={`${metaParts.join(' · ')}`}
                 action={
                   <div class="flex flex-wrap items-center gap-2">
+                    <span
+                      class={`rounded px-2 py-1 text-[11px] font-semibold ${
+                        isRunning ? 'bg-amber-500/20 text-amber-400' : 'bg-subtle text-fg-2'
+                      }`}
+                    >
+                      {isRunning
+                        ? t('agents.agentStatusRunning', { count: rt?.activeCount || 1 })
+                        : t('agents.agentStatusIdle')}
+                    </span>
                     {isDefault ? (
                       <span class="rounded bg-accent/15 px-2 py-1 text-[11px] font-semibold text-accent">
                         {t('agents.defaultBadge')}

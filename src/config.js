@@ -118,6 +118,9 @@ function normalizeSubagentProviders(list) {
     const defaultModel = String(raw.defaultModel || '').trim();
     if (!id || seen.has(id.toLowerCase()) || !baseUrl || !defaultModel) continue;
     seen.add(id.toLowerCase());
+    const rawTemp = raw.temperature !== undefined && raw.temperature !== null && raw.temperature !== ''
+      ? Number(raw.temperature)
+      : NaN;
     out.push({
       id,
       name: String(raw.name || id).trim().slice(0, 64) || id,
@@ -126,6 +129,19 @@ function normalizeSubagentProviders(list) {
       apiKey: String(raw.apiKey || ''),
       defaultModel,
       enabled: raw.enabled !== false,
+      role: String(raw.role || '').trim().slice(0, 160),
+      systemPrompt: String(raw.systemPrompt || '').trim().slice(0, 2000),
+      disableThinking: typeof raw.disableThinking === 'boolean' ? raw.disableThinking : null,
+      maxSteps: raw.maxSteps !== undefined && raw.maxSteps !== null && raw.maxSteps !== ''
+        ? clampInt(raw.maxSteps, 15, 1, 60)
+        : null,
+      timeoutMs: raw.timeoutMs !== undefined && raw.timeoutMs !== null && raw.timeoutMs !== ''
+        ? clampInt(raw.timeoutMs, 240000, 10000, 600000)
+        : null,
+      temperature: Number.isFinite(rawTemp) ? Math.max(0, Math.min(rawTemp, 2)) : null,
+      maxTokens: raw.maxTokens !== undefined && raw.maxTokens !== null && raw.maxTokens !== ''
+        ? clampInt(raw.maxTokens, 4096, 64, 32768)
+        : null,
       createdAt: raw.createdAt || new Date().toISOString()
     });
   }
@@ -398,8 +414,8 @@ export class ConfigManager {
       subagents: {
         enabled: Boolean(loaded.subagents?.enabled),
         defaultProviderId: String(loaded.subagents?.defaultProviderId || ''),
-        maxStepsDefault: clampInt(loaded.subagents?.maxStepsDefault, 15, 1, 40),
-        timeoutMs: clampInt(loaded.subagents?.timeoutMs, 120000, 10000, 300000),
+        maxStepsDefault: clampInt(loaded.subagents?.maxStepsDefault, 20, 1, 60),
+        timeoutMs: clampInt(loaded.subagents?.timeoutMs, 240000, 10000, 600000),
         allowCommands: loaded.subagents?.allowCommands !== false,
         allowOperator: Boolean(loaded.subagents?.allowOperator),
         providers: normalizeSubagentProviders(loaded.subagents?.providers)
@@ -717,8 +733,8 @@ export class ConfigManager {
       this.config.subagents = {
         enabled: false,
         defaultProviderId: '',
-        maxStepsDefault: 15,
-        timeoutMs: 120000,
+        maxStepsDefault: 20,
+        timeoutMs: 240000,
         allowCommands: true,
         allowOperator: false,
         providers: []
@@ -746,11 +762,23 @@ export class ConfigManager {
         baseUrl: p.baseUrl,
         defaultModel: p.defaultModel,
         enabled: p.enabled !== false,
+        role: p.role || '',
+        systemPrompt: p.systemPrompt || '',
+        disableThinking: typeof p.disableThinking === 'boolean' ? p.disableThinking : null,
+        maxSteps: p.maxSteps ?? null,
+        timeoutMs: p.timeoutMs ?? null,
+        temperature: p.temperature ?? null,
+        maxTokens: p.maxTokens ?? null,
         hasApiKey: Boolean(p.apiKey),
         apiKeyPreview: p.apiKey ? maskToken(p.apiKey) : '',
         createdAt: p.createdAt || null
       }))
     };
+  }
+
+  getEnabledSubagentProviders() {
+    const sub = this.#ensureSubagentsConfig();
+    return sub.providers.filter((p) => p.enabled !== false).map((p) => ({ ...p }));
   }
 
   getSubagentProvider(idOrName = '') {
@@ -764,10 +792,16 @@ export class ConfigManager {
       const first = sub.providers.find((p) => p.enabled !== false);
       return first ? { ...first } : null;
     }
-    const found = sub.providers.find(
-      (p) => p.id.toLowerCase() === query || p.name.toLowerCase() === query || p.preset.toLowerCase() === query
-    );
-    return found ? { ...found } : null;
+    const byId = sub.providers.find((p) => p.id.toLowerCase() === query);
+    if (byId) return { ...byId };
+
+    const byName = sub.providers.find((p) => p.name.toLowerCase() === query && p.enabled !== false)
+      || sub.providers.find((p) => p.name.toLowerCase() === query);
+    if (byName) return { ...byName };
+
+    const byPreset = sub.providers.find((p) => p.preset.toLowerCase() === query && p.enabled !== false)
+      || sub.providers.find((p) => p.preset.toLowerCase() === query);
+    return byPreset ? { ...byPreset } : null;
   }
 
   updateSubagentsConfig(patch = {}) {
@@ -776,10 +810,10 @@ export class ConfigManager {
     if (typeof patch.allowCommands === 'boolean') sub.allowCommands = patch.allowCommands;
     if (typeof patch.allowOperator === 'boolean') sub.allowOperator = patch.allowOperator;
     if (patch.maxStepsDefault !== undefined) {
-      sub.maxStepsDefault = clampInt(patch.maxStepsDefault, sub.maxStepsDefault || 15, 1, 40);
+      sub.maxStepsDefault = clampInt(patch.maxStepsDefault, sub.maxStepsDefault || 20, 1, 60);
     }
     if (patch.timeoutMs !== undefined) {
-      sub.timeoutMs = clampInt(patch.timeoutMs, sub.timeoutMs || 120000, 10000, 300000);
+      sub.timeoutMs = clampInt(patch.timeoutMs, sub.timeoutMs || 240000, 10000, 600000);
     }
     if (patch.defaultProviderId !== undefined) {
       const nextId = String(patch.defaultProviderId || '').trim();
@@ -822,6 +856,23 @@ export class ConfigManager {
     const rawId = String(input.id || '').trim();
     const existingIndex = rawId ? sub.providers.findIndex((p) => p.id === rawId) : -1;
 
+    const parseOptionalDisableThinking = (val, fallback = null) => {
+      if (val === undefined) return fallback;
+      if (val === null || val === '') return null;
+      return Boolean(val);
+    };
+    const parseOptionalInt = (val, fallback, min, max) => {
+      if (val === undefined) return fallback;
+      if (val === null || val === '') return null;
+      return clampInt(val, fallback ?? min, min, max);
+    };
+    const parseOptionalTemp = (val, fallback = null) => {
+      if (val === undefined) return fallback;
+      if (val === null || val === '') return null;
+      const n = Number(val);
+      return Number.isFinite(n) ? Math.max(0, Math.min(n, 2)) : fallback;
+    };
+
     if (existingIndex >= 0) {
       const existing = sub.providers[existingIndex];
       const nextApiKey = input.clearApiKey
@@ -836,7 +887,14 @@ export class ConfigManager {
         baseUrl: normalizedBaseUrl,
         apiKey: nextApiKey,
         defaultModel,
-        enabled: input.enabled !== undefined ? Boolean(input.enabled) : existing.enabled
+        enabled: input.enabled !== undefined ? Boolean(input.enabled) : existing.enabled,
+        role: input.role !== undefined ? String(input.role || '').trim().slice(0, 160) : (existing.role || ''),
+        systemPrompt: input.systemPrompt !== undefined ? String(input.systemPrompt || '').trim().slice(0, 2000) : (existing.systemPrompt || ''),
+        disableThinking: parseOptionalDisableThinking(input.disableThinking, existing.disableThinking ?? null),
+        maxSteps: parseOptionalInt(input.maxSteps, existing.maxSteps ?? null, 1, 60),
+        timeoutMs: parseOptionalInt(input.timeoutMs, existing.timeoutMs ?? null, 10000, 600000),
+        temperature: parseOptionalTemp(input.temperature, existing.temperature ?? null),
+        maxTokens: parseOptionalInt(input.maxTokens, existing.maxTokens ?? null, 64, 32768)
       };
     } else {
       const slugBase = (rawId || preset || name || 'provider')
@@ -856,6 +914,13 @@ export class ConfigManager {
         apiKey: typeof input.apiKey === 'string' ? input.apiKey.trim() : '',
         defaultModel,
         enabled: input.enabled !== false,
+        role: String(input.role || '').trim().slice(0, 160),
+        systemPrompt: String(input.systemPrompt || '').trim().slice(0, 2000),
+        disableThinking: parseOptionalDisableThinking(input.disableThinking, null),
+        maxSteps: parseOptionalInt(input.maxSteps, null, 1, 60),
+        timeoutMs: parseOptionalInt(input.timeoutMs, null, 10000, 600000),
+        temperature: parseOptionalTemp(input.temperature, null),
+        maxTokens: parseOptionalInt(input.maxTokens, null, 64, 32768),
         createdAt: new Date().toISOString()
       });
       if (!sub.defaultProviderId) {

@@ -1349,7 +1349,15 @@ export class WorkspaceHarness {
 
       const timer = setTimeout(() => {
         timedOut = true;
-        child.kill();
+        if (process.platform === 'win32' && child.pid) {
+          try {
+            spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+          } catch {
+            child.kill();
+          }
+        } else {
+          child.kill('SIGKILL');
+        }
       }, effectiveTimeout);
 
       child.stdout.on('data', (chunk) => {

@@ -233,7 +233,7 @@ export function buildMcpServerInstructions({
     }
     if (hasSubagents) {
       sections.push(
-        '- **Subagentes BYOK (`subagent_*`):** cuando el usuario pida delegar trabajo mecánico/repetitivo a un modelo configurado con su propia API key (DeepSeek, OpenRouter, Gemini API, Ollama), consulta `subagent_list_providers()` y llama `subagent_run({ task, taskId?, provider?, model?, toolset? })`. Por defecto usa `toolset: "code"` (sin herramientas de navegador/escritorio salvo que pidan `code_with_operator`).'
+        '- **Subagentes BYOK (`subagent_*`):** cuando el usuario pida delegar trabajo mecánico/repetitivo a un modelo configurado con su propia API key (NVIDIA Nemotron, DeepSeek, OpenRouter, Gemini API, Ollama), consulta `subagent_list_providers()` y llama `subagent_run({ task, taskId?, provider?, model?, toolset? })`. Para lanzar varios agentes independientes en paralelo (cada uno con su propia API key, workspace y sesión Operator aislada), usa `subagent_run_parallel({ jobs, async? })`. Por defecto usa `toolset: "code"` (o `"code_with_operator"` si requiere navegador/escritorio, y `async: true` para tareas largas).'
       );
     }
   }
@@ -954,22 +954,60 @@ export function createWorkspaceMcpServer(harness, options = {}) {
       'subagent_run',
       {
         title: 'Ejecutar Subagente BYOK',
-        description: 'Delega una tarea (directa o por taskId de la cola) a un subagente ejecutor BYOK (DeepSeek, OpenRouter, Gemini API, Ollama, etc.) sobre el workspace activo.',
+        description: 'Delega una tarea (directa o por taskId de la cola) a un subagente ejecutor BYOK independiente (Nemotron, DeepSeek, OpenRouter, Gemini API, Ollama, etc.) sobre un workspace y Operator aislados.',
         inputSchema: {
           task: z.string().optional().describe('Instrucción directa para el subagente (opcional si pasas taskId).'),
           taskId: z.number().int().min(1).optional().describe('Número de tarea en la cola (#N) para reclamar, ejecutar y cerrar automáticamente.'),
           workspace: z.string().optional().describe('Ruta o nombre de workspace autorizado donde ejecutará el subagente (opcional; por defecto el workspace activo).'),
-          provider: z.string().optional().describe('ID o nombre del proveedor BYOK configurado en /admin (por defecto el predeterminado).'),
+          provider: z.string().optional().describe('ID o nombre del agente/proveedor BYOK configurado en /admin (por defecto el predeterminado).'),
           model: z.string().optional().describe('Modelo específico a usar (sobrescribe el modelo por defecto del proveedor).'),
           toolset: z.enum(['readonly', 'code', 'code_with_operator']).optional().describe('Perfil de herramientas (defecto "code").'),
-          maxSteps: z.number().int().min(1).max(40).optional().describe('Límite de rondas tool-calling (1-40).'),
+          maxSteps: z.number().int().min(1).max(60).optional().describe('Límite de rondas tool-calling (1-60).'),
+          timeoutMs: z.number().int().min(10000).max(600000).optional().describe('Timeout máximo total de la corrida en milisegundos (10000-600000).'),
+          temperature: z.number().min(0).max(2).optional().describe('Temperatura de muestreo opcional (0.0-2.0).'),
+          compactHistory: z.boolean().optional().describe('Compacta salidas antiguas de herramientas para ahorrar tokens en flujos largos (defecto true).'),
           systemPrompt: z.string().optional().describe('Instrucciones adicionales de sistema para el subagente.'),
           disableThinking: z.boolean().optional().describe('Desactiva razonamiento extendido (chat_template_kwargs.enable_thinking=false) para respuestas más rápidas (activo por defecto en preset nvidia).'),
-          async: z.boolean().optional().describe('Si es true, lanza el subagente en segundo plano y devuelve taskId al instante para consultar avance con task_get sin timeouts HTTP.')
+          async: z.boolean().optional().describe('Recomendado true para navegador (code_with_operator), archivos grandes o tareas >45s: devuelve taskId al instante para consultar con task_get sin timeouts HTTP. Consulta use_skill("swarm-orchestration") para la matriz de ruteo.')
         },
         annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }
       },
       (args) => subagentRunner.runTask({
+        ...args,
+        harness,
+        operatorBridge,
+        operatorTools,
+        sessionKey,
+        clientLabel
+      })
+    );
+
+    registerSafeTool(
+      server,
+      'subagent_run_parallel',
+      {
+        title: 'Ejecutar Subagentes en Paralelo',
+        description: 'Lanza múltiples tareas simultáneamente (hasta 8) en agentes BYOK independientes (repartiendo por round-robin entre proveedores activos si no se especifica provider), cada uno con su propia API key, workspace y sesión de navegador aislada.',
+        inputSchema: {
+          jobs: z.array(z.object({
+            task: z.string().optional().describe('Instrucción directa para este agente.'),
+            taskId: z.number().int().min(1).optional().describe('ID de tarea en cola (#N) opcional.'),
+            workspace: z.string().optional().describe('Workspace autorizado opcional para este agente.'),
+            provider: z.string().optional().describe('ID/nombre del agente BYOK; si se omite, se asigna automáticamente en round-robin.'),
+            model: z.string().optional().describe('Modelo opcional para sobrescribir el del agente.'),
+            toolset: z.enum(['readonly', 'code', 'code_with_operator']).optional().describe('Perfil de herramientas (defecto "code").'),
+            maxSteps: z.number().int().min(1).max(60).optional().describe('Límite de rondas tool-calling (1-60).'),
+            timeoutMs: z.number().int().min(10000).max(600000).optional().describe('Timeout máximo total en ms (10000-600000).'),
+            temperature: z.number().min(0).max(2).optional().describe('Temperatura opcional (0.0-2.0).'),
+            compactHistory: z.boolean().optional().describe('Compactar historial de tools antiguas (defecto true).'),
+            systemPrompt: z.string().optional().describe('Instrucciones extra de sistema para este agente.'),
+            disableThinking: z.boolean().optional().describe('Control explícito de enable_thinking para este agente.')
+          })).min(1).max(8).describe('Lista de tareas a ejecutar en paralelo (1 a 8).'),
+          async: z.boolean().optional().describe('Recomendado true para lotes paralelos pesados o con navegador: devuelve los taskIds al instante para consultar con task_get sin timeouts HTTP. Consulta use_skill("swarm-orchestration").')
+        },
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }
+      },
+      (args) => subagentRunner.runParallelTasks({
         ...args,
         harness,
         operatorBridge,

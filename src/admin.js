@@ -996,6 +996,9 @@ export function createLocalAdminRouter({
         model: b.model || '',
         toolset: b.toolset || 'code',
         maxSteps: b.maxSteps,
+        timeoutMs: b.timeoutMs,
+        disableThinking: b.disableThinking,
+        async: Boolean(b.async),
         harness: adminHarness,
         operatorBridge: clientOperator,
         operatorTools,
@@ -1122,6 +1125,29 @@ export function createLocalAdminRouter({
         ok: false,
         error: error instanceof Error ? error.message : String(error)
       });
+    }
+  });
+
+  router.get('/api/subagents/usage', (_req, res) => {
+    if (!subagentRunner) {
+      return res.status(501).json({ error: 'SubagentRunner no disponible.' });
+    }
+    try {
+      return res.json(subagentRunner.getUsageSummary());
+    } catch (error) {
+      return res.status(500).json({ ok: false, error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+
+  router.get('/api/subagents/providers/:id/balance', async (req, res) => {
+    if (!subagentRunner) {
+      return res.status(501).json({ error: 'SubagentRunner no disponible.' });
+    }
+    try {
+      const balance = await subagentRunner.getProviderBalance(req.params.id);
+      return res.json(balance);
+    } catch (error) {
+      return res.status(400).json({ ok: false, error: error instanceof Error ? error.message : String(error) });
     }
   });
 

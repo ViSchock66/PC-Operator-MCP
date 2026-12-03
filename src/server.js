@@ -62,6 +62,8 @@ export async function createMcpAppServer(options = {}) {
   const subagentRunner = options.subagentRunner || new SubagentRunner({
     configManager,
     taskQueue,
+    operatorBridgePool: operatorBridge,
+    rootHarness: harness,
     logger: (level, source, message) => tunnelManager.log(level, source, message)
   });
 
@@ -170,12 +172,12 @@ export async function createMcpAppServer(options = {}) {
     const totalToolsCount = isAgentsProfile
       ? (handoffManager ? 3 : 0) +
         (taskQueue ? 5 : 0) +
-        (subagentRunner ? 2 : 0)
+        (subagentRunner ? 3 : 0)
       : 15 +
         (handoffManager ? 3 : 0) +
         (processManager ? 5 : 0) +
         (taskQueue ? 5 : 0) +
-        (subagentRunner ? 2 : 0) +
+        (subagentRunner ? 3 : 0) +
         operatorTools.length;
     for (const msg of rpcMessages) {
       if (!msg || typeof msg !== 'object') continue;

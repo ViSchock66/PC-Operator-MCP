@@ -289,7 +289,15 @@ export const getTaskPrompt = (id: number) =>
 
 export const runTaskWithByok = (
   id: number,
-  payload: { provider?: string; model?: string; toolset?: 'readonly' | 'code' | 'code_with_operator' } = {},
+  payload: {
+    provider?: string;
+    model?: string;
+    toolset?: 'readonly' | 'code' | 'code_with_operator';
+    maxSteps?: number;
+    timeoutMs?: number;
+    disableThinking?: boolean;
+    async?: boolean;
+  } = {},
 ) => api<{ ok: boolean; result?: unknown; state: AdminState }>(`/admin/api/tasks/${id}/run`, { method: 'POST', body: payload });
 
 export const deleteDelegatedTask = (id: number) =>
@@ -316,6 +324,13 @@ export const upsertSubagentProvider = (payload: {
   clearApiKey?: boolean;
   defaultModel: string;
   enabled?: boolean;
+  role?: string;
+  systemPrompt?: string;
+  disableThinking?: boolean | null;
+  maxSteps?: number | null;
+  timeoutMs?: number | null;
+  temperature?: number | null;
+  maxTokens?: number | null;
 }) =>
   api<{ ok: boolean; subagents: SubagentsConfigPublic; state: AdminState }>(
     '/admin/api/subagents/providers',
