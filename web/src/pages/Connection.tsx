@@ -281,7 +281,7 @@ function TunnelSubtab({ state: s }: { state: AdminState }) {
                 </span>
                 <div class="min-w-0">
                   <div class="flex items-center gap-2 text-[14px] font-semibold text-fg">
-                    {m.brand ? <BrandIcon name={m.brand} size={15} class="text-fg-2" /> : null}
+                    {m.brand ? <BrandIcon name={m.brand} size={18} class="text-fg-2" /> : null}
                     <span>{m.title}</span>
                   </div>
                   <div class="mt-0.5 text-[12px] leading-4 text-fg-3">{m.desc}</div>

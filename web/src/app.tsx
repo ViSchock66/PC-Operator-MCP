@@ -53,7 +53,7 @@ export function App() {
       />
 
       <main ref={mainRef} class="min-w-0 flex-1 overflow-y-auto px-6 min-[1008px]:px-12 pt-10 pb-14">
-        <div class="max-w-[900px]">
+        <div class="mx-auto w-full max-w-[960px]">
           {page === 'home' ? <HomePage /> : null}
           {page === 'connection' ? <ConnectionPage /> : null}
           {page === 'workspaces' ? <WorkspacesPage /> : null}
