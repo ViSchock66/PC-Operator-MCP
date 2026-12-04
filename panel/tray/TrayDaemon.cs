@@ -42,18 +42,54 @@ namespace PcOperatorTray
         [DllImport("user32.dll")]
         public static extern bool DestroyIcon(IntPtr hIcon);
 
+        [DllImport("dwmapi.dll")]
+        public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+        public const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+        public const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+        public const int DWMWA_BORDER_COLOR = 34;
+        public const int DWMWCP_ROUND = 2;
+
         public const int SW_RESTORE = 9;
         public const int SW_SHOW = 5;
+
+        public static void ApplyWin11FluentMenuStyle(IntPtr hwnd)
+        {
+            if (hwnd == IntPtr.Zero) return;
+            try
+            {
+                int dark = 1;
+                DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, ref dark, Marshal.SizeOf(typeof(int)));
+                int round = DWMWCP_ROUND;
+                DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref round, Marshal.SizeOf(typeof(int)));
+                // Warm subtle border #383532 in COLORREF (0x00BBGGRR)
+                int borderColor = (0x32 << 16) | (0x35 << 8) | 0x38;
+                DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, ref borderColor, Marshal.SizeOf(typeof(int)));
+            }
+            catch
+            {
+                // Older Windows versions ignore DWM attributes gracefully.
+            }
+        }
     }
 
-    internal sealed class DarkColorTable : ProfessionalColorTable
+    internal sealed class FluentDarkColorTable : ProfessionalColorTable
     {
-        private static readonly Color Bg = Color.FromArgb(24, 24, 27);
-        private static readonly Color Border = Color.FromArgb(63, 63, 70);
-        private static readonly Color Hover = Color.FromArgb(39, 39, 42);
+        public static readonly Color Bg = Color.FromArgb(37, 35, 33);           // #252321 (--card)
+        public static readonly Color Border = Color.FromArgb(56, 53, 50);       // #383532
+        public static readonly Color Hover = Color.FromArgb(52, 49, 46);        // #34312e
+        public static readonly Color HoverDanger = Color.FromArgb(68, 39, 38);  // #442726 (--err-bg)
+        public static readonly Color Separator = Color.FromArgb(54, 50, 47);    // #36322f
+        public static readonly Color FgPrimary = Color.FromArgb(237, 234, 230); // #edeae6 (--fg)
+        public static readonly Color FgSecondary = Color.FromArgb(168, 162, 156);// #a8a29c (--fg-2)
+        public static readonly Color FgMuted = Color.FromArgb(128, 122, 117);   // #807a75
+        public static readonly Color AccentWarm = Color.FromArgb(201, 138, 98); // #c98a62 (--accent)
+        public static readonly Color StatusGreen = Color.FromArgb(108, 203, 95);// #6ccb5f (--ok)
+        public static readonly Color StatusAmber = Color.FromArgb(232, 168, 85);// #e8a855
+        public static readonly Color StatusRed = Color.FromArgb(255, 153, 164); // #ff99a4 (--err-fg)
 
-        public override Color MenuBorder { get { return Border; } }
-        public override Color MenuItemBorder { get { return Border; } }
+        public override Color MenuBorder { get { return Bg; } }
+        public override Color MenuItemBorder { get { return Color.Transparent; } }
         public override Color MenuItemSelected { get { return Hover; } }
         public override Color MenuStripGradientBegin { get { return Bg; } }
         public override Color MenuStripGradientEnd { get { return Bg; } }
@@ -61,49 +97,333 @@ namespace PcOperatorTray
         public override Color ImageMarginGradientBegin { get { return Bg; } }
         public override Color ImageMarginGradientMiddle { get { return Bg; } }
         public override Color ImageMarginGradientEnd { get { return Bg; } }
-        public override Color SeparatorDark { get { return Border; } }
-        public override Color SeparatorLight { get { return Border; } }
+        public override Color SeparatorDark { get { return Separator; } }
+        public override Color SeparatorLight { get { return Separator; } }
     }
 
-    internal sealed class DarkMenuRenderer : ToolStripProfessionalRenderer
+    internal sealed class FluentDarkMenuRenderer : ToolStripProfessionalRenderer
     {
-        public DarkMenuRenderer() : base(new DarkColorTable())
+        public string HeaderTitle = "PC Operator";
+        public string HeaderSubtitle = "Iniciando...";
+        public Color StatusDotColor = FluentDarkColorTable.StatusAmber;
+        public bool TunnelIsStopped = false;
+
+        private readonly Font _titleFont;
+        private readonly Font _subFont;
+
+        public FluentDarkMenuRenderer() : base(new FluentDarkColorTable())
         {
             this.RoundedEdges = false;
+            _titleFont = CreateUiFont(9.5f, FontStyle.Bold);
+            _subFont = CreateUiFont(8.25f, FontStyle.Regular);
+        }
+
+        public static Font CreateUiFont(float size, FontStyle style)
+        {
+            try
+            {
+                Font f = new Font("Segoe UI Variable Text", size, style);
+                if (string.Equals(f.Name, "Segoe UI Variable Text", StringComparison.OrdinalIgnoreCase))
+                {
+                    return f;
+                }
+                f.Dispose();
+            }
+            catch
+            {
+                // Fallback to Segoe UI
+            }
+            return new Font("Segoe UI", size, style);
+        }
+
+        private static GraphicsPath CreatePillPath(RectangleF rect, float radius)
+        {
+            GraphicsPath path = new GraphicsPath();
+            float d = radius * 2.0f;
+            path.AddArc(rect.X, rect.Y, d, d, 180, 90);
+            path.AddArc(rect.Right - d, rect.Y, d, d, 270, 90);
+            path.AddArc(rect.Right - d, rect.Bottom - d, d, d, 0, 90);
+            path.AddArc(rect.X, rect.Bottom - d, d, d, 90, 90);
+            path.CloseFigure();
+            return path;
+        }
+
+        protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
+        {
+            using (SolidBrush bg = new SolidBrush(FluentDarkColorTable.Bg))
+            {
+                e.Graphics.FillRectangle(bg, e.AffectedBounds);
+            }
+        }
+
+        protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
+        {
+            using (Pen p = new Pen(FluentDarkColorTable.Border, 1.0f))
+            {
+                Rectangle r = new Rectangle(0, 0, e.AffectedBounds.Width - 1, e.AffectedBounds.Height - 1);
+                e.Graphics.DrawRectangle(p, r);
+            }
+        }
+
+        protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
+        {
+            string tag = e.Item.Tag as string;
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+
+            if (tag == "header")
+            {
+                RenderHeaderCard(g, e.Item.Bounds.Size);
+                return;
+            }
+
+            if (e.Item.Selected && e.Item.Enabled)
+            {
+                RectangleF pill = new RectangleF(6f, 2f, e.Item.Width - 12f, e.Item.Height - 4f);
+                Color fill = tag == "danger" ? FluentDarkColorTable.HoverDanger : FluentDarkColorTable.Hover;
+                using (GraphicsPath path = CreatePillPath(pill, 5f))
+                using (SolidBrush brush = new SolidBrush(fill))
+                {
+                    g.FillPath(brush, path);
+                }
+            }
+
+            Color iconColor;
+            if (!e.Item.Enabled)
+            {
+                iconColor = FluentDarkColorTable.FgMuted;
+            }
+            else if (tag == "danger")
+            {
+                iconColor = FluentDarkColorTable.StatusRed;
+            }
+            else if (tag == "open")
+            {
+                iconColor = FluentDarkColorTable.AccentWarm;
+            }
+            else if (e.Item.Selected)
+            {
+                iconColor = FluentDarkColorTable.FgPrimary;
+            }
+            else
+            {
+                iconColor = FluentDarkColorTable.FgSecondary;
+            }
+
+            DrawItemGlyph(g, tag, 16f, (e.Item.Height - 14f) / 2f, iconColor);
+        }
+
+        private void RenderHeaderCard(Graphics g, Size size)
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+
+            // Brand MCP monogram on the left (matches /admin sidebar, zero glow/halo)
+            float x0 = 14f;
+            float y0 = 12f;
+            float s = 20f / 32f;
+            float frameW = 1.25f;
+            float letterW = 1.35f;
+
+            using (Pen framePen = new Pen(FluentDarkColorTable.FgPrimary, frameW))
+            using (Pen letterPen = new Pen(FluentDarkColorTable.FgPrimary, letterW))
+            using (Pen orangePen = new Pen(Color.FromArgb(249, 115, 22), letterW))
+            using (Pen notchPen = new Pen(StatusDotColor, letterW))
+            {
+                framePen.StartCap = LineCap.Square; framePen.EndCap = LineCap.Square; framePen.LineJoin = LineJoin.Miter;
+                letterPen.StartCap = LineCap.Square; letterPen.EndCap = LineCap.Square; letterPen.LineJoin = LineJoin.Miter;
+                orangePen.StartCap = LineCap.Square; orangePen.EndCap = LineCap.Square; orangePen.LineJoin = LineJoin.Miter;
+                notchPen.StartCap = LineCap.Square; notchPen.EndCap = LineCap.Square; notchPen.LineJoin = LineJoin.Miter;
+
+                g.DrawLines(framePen, new PointF[] {
+                    new PointF(x0 + 12.2f * s, y0 + 2.4f * s),
+                    new PointF(x0 + 2.4f * s,  y0 + 2.4f * s),
+                    new PointF(x0 + 2.4f * s,  y0 + 29.6f * s),
+                    new PointF(x0 + 19.2f * s, y0 + 29.6f * s)
+                });
+                g.DrawLines(framePen, new PointF[] {
+                    new PointF(x0 + 19.8f * s, y0 + 2.4f * s),
+                    new PointF(x0 + 29.6f * s, y0 + 2.4f * s),
+                    new PointF(x0 + 29.6f * s, y0 + 29.6f * s),
+                    new PointF(x0 + 25.4f * s, y0 + 29.6f * s)
+                });
+                g.DrawLines(notchPen, new PointF[] {
+                    new PointF(x0 + 13.4f * s, y0 + 2.4f * s),
+                    new PointF(x0 + 16.0f * s, y0 + 5.8f * s),
+                    new PointF(x0 + 18.6f * s, y0 + 2.4f * s)
+                });
+                g.DrawLines(letterPen, new PointF[] {
+                    new PointF(x0 + 5.8f * s,  y0 + 22.8f * s),
+                    new PointF(x0 + 5.8f * s,  y0 + 9.4f * s),
+                    new PointF(x0 + 9.2f * s,  y0 + 16.6f * s),
+                    new PointF(x0 + 12.6f * s, y0 + 9.4f * s),
+                    new PointF(x0 + 12.6f * s, y0 + 22.8f * s)
+                });
+                g.DrawLines(orangePen, new PointF[] {
+                    new PointF(x0 + 19.6f * s, y0 + 9.4f * s),
+                    new PointF(x0 + 15.6f * s, y0 + 9.4f * s),
+                    new PointF(x0 + 15.6f * s, y0 + 22.8f * s),
+                    new PointF(x0 + 19.6f * s, y0 + 22.8f * s)
+                });
+                g.DrawLines(letterPen, new PointF[] {
+                    new PointF(x0 + 22.4f * s, y0 + 29.6f * s),
+                    new PointF(x0 + 22.4f * s, y0 + 9.4f * s),
+                    new PointF(x0 + 26.4f * s, y0 + 9.4f * s),
+                    new PointF(x0 + 26.4f * s, y0 + 16.2f * s),
+                    new PointF(x0 + 22.4f * s, y0 + 16.2f * s)
+                });
+            }
+
+            Rectangle titleRect = new Rectangle(42, 7, Math.Max(40, size.Width - 52), 18);
+            TextRenderer.DrawText(
+                g,
+                HeaderTitle,
+                _titleFont,
+                titleRect,
+                FluentDarkColorTable.FgPrimary,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix
+            );
+
+            // Crisp 5px status dot inline with subtitle (matches /admin card, no halo)
+            using (SolidBrush dot = new SolidBrush(StatusDotColor))
+            {
+                g.FillEllipse(dot, 43f, 30.5f, 5f, 5f);
+            }
+
+            Rectangle subRect = new Rectangle(52, 25, Math.Max(40, size.Width - 62), 16);
+            TextRenderer.DrawText(
+                g,
+                HeaderSubtitle,
+                _subFont,
+                subRect,
+                FluentDarkColorTable.FgSecondary,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix
+            );
+        }
+
+        private void DrawItemGlyph(Graphics g, string tag, float x, float y, Color color)
+        {
+            if (string.IsNullOrEmpty(tag)) return;
+            using (Pen pen = new Pen(color, 1.35f))
+            {
+                pen.StartCap = LineCap.Round;
+                pen.EndCap = LineCap.Round;
+                pen.LineJoin = LineJoin.Round;
+
+                if (tag == "open")
+                {
+                    using (GraphicsPath box = CreatePillPath(new RectangleF(x + 1f, y + 1.5f, 12f, 11f), 2f))
+                    {
+                        g.DrawPath(pen, box);
+                    }
+                    g.DrawLine(pen, x + 1.5f, y + 5f, x + 12.5f, y + 5f);
+                }
+                else if (tag == "copy-mcp")
+                {
+                    using (GraphicsPath front = CreatePillPath(new RectangleF(x + 4.5f, y + 4.5f, 8f, 8f), 1.5f))
+                    {
+                        g.DrawPath(pen, front);
+                    }
+                    g.DrawLine(pen, x + 2f, y + 9f, x + 2f, y + 3f);
+                    g.DrawLine(pen, x + 2f, y + 3f, x + 8.5f, y + 3f);
+                }
+                else if (tag == "copy-gemini")
+                {
+                    PointF[] star = new PointF[]
+                    {
+                        new PointF(x + 7f, y + 1f),
+                        new PointF(x + 8.8f, y + 5.2f),
+                        new PointF(x + 13f, y + 7f),
+                        new PointF(x + 8.8f, y + 8.8f),
+                        new PointF(x + 7f, y + 13f),
+                        new PointF(x + 5.2f, y + 8.8f),
+                        new PointF(x + 1f, y + 7f),
+                        new PointF(x + 5.2f, y + 5.2f)
+                    };
+                    g.DrawPolygon(pen, star);
+                }
+                else if (tag == "copy-pin")
+                {
+                    g.DrawEllipse(pen, x + 1.5f, y + 4f, 5.5f, 5.5f);
+                    g.DrawLine(pen, x + 7f, y + 6.8f, x + 13f, y + 6.8f);
+                    g.DrawLine(pen, x + 10.5f, y + 6.8f, x + 10.5f, y + 9.5f);
+                    g.DrawLine(pen, x + 12.5f, y + 6.8f, x + 12.5f, y + 9f);
+                }
+                else if (tag == "restart")
+                {
+                    g.DrawArc(pen, x + 1.5f, y + 1.5f, 11f, 11f, -55, 295);
+                    g.DrawLine(pen, x + 10.2f, y + 1.5f, x + 12.4f, y + 3.6f);
+                    g.DrawLine(pen, x + 12.4f, y + 3.6f, x + 9.8f, y + 4.4f);
+                }
+                else if (tag == "toggle")
+                {
+                    if (TunnelIsStopped)
+                    {
+                        PointF[] tri = new PointF[]
+                        {
+                            new PointF(x + 3.5f, y + 2f),
+                            new PointF(x + 11.5f, y + 7f),
+                            new PointF(x + 3.5f, y + 12f)
+                        };
+                        g.DrawPolygon(pen, tri);
+                    }
+                    else
+                    {
+                        g.DrawLine(pen, x + 4.5f, y + 2.5f, x + 4.5f, y + 11.5f);
+                        g.DrawLine(pen, x + 9.5f, y + 2.5f, x + 9.5f, y + 11.5f);
+                    }
+                }
+                else if (tag == "danger")
+                {
+                    g.DrawArc(pen, x + 2f, y + 2.5f, 10f, 10f, -55, 290);
+                    g.DrawLine(pen, x + 7f, y + 1.2f, x + 7f, y + 6.5f);
+                }
+            }
         }
 
         protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
         {
-            if (e.Item is ToolStripSeparator)
+            string tag = e.Item.Tag as string;
+            if (e.Item is ToolStripSeparator || tag == "header")
             {
-                base.OnRenderItemText(e);
                 return;
             }
+
+            Color textColor;
             if (!e.Item.Enabled)
             {
-                e.TextColor = Color.FromArgb(148, 163, 184);
+                textColor = FluentDarkColorTable.FgMuted;
             }
-            else if (e.Item.Tag as string == "danger")
+            else if (tag == "danger")
             {
-                e.TextColor = Color.FromArgb(252, 165, 165);
+                textColor = FluentDarkColorTable.StatusRed;
             }
             else if (e.Item.Selected)
             {
-                e.TextColor = Color.FromArgb(255, 255, 255);
+                textColor = Color.White;
             }
             else
             {
-                e.TextColor = Color.FromArgb(228, 228, 231);
+                textColor = FluentDarkColorTable.FgPrimary;
             }
-            base.OnRenderItemText(e);
+
+            Rectangle textRect = new Rectangle(38, 0, Math.Max(40, e.Item.Width - 50), e.Item.Height);
+            TextRenderer.DrawText(
+                e.Graphics,
+                e.Text,
+                e.TextFont,
+                textRect,
+                textColor,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix
+            );
         }
 
         protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
         {
             int y = e.Item.Height / 2;
-            using (Pen pen = new Pen(Color.FromArgb(46, 46, 50)))
+            using (Pen pen = new Pen(FluentDarkColorTable.Separator, 1.0f))
             {
-                e.Graphics.DrawLine(pen, 8, y, e.Item.Width - 8, y);
+                e.Graphics.DrawLine(pen, 12, y, e.Item.Width - 12, y);
             }
         }
     }
@@ -131,6 +451,7 @@ namespace PcOperatorTray
         private readonly string _token;
         private readonly NotifyIcon _notifyIcon;
         private readonly ContextMenuStrip _menu;
+        private readonly FluentDarkMenuRenderer _menuRenderer;
         private readonly ToolStripMenuItem _headerItem;
         private readonly ToolStripMenuItem _openItem;
         private readonly ToolStripMenuItem _copyMcpItem;
@@ -155,33 +476,44 @@ namespace PcOperatorTray
             _parentPid = parentPid;
             _token = token;
 
+            const int menuWidth = 274;
+            _menuRenderer = new FluentDarkMenuRenderer();
+
             _menu = new ContextMenuStrip();
-            _menu.Renderer = new DarkMenuRenderer();
+            _menu.Renderer = _menuRenderer;
             _menu.ShowImageMargin = false;
-            _menu.BackColor = Color.FromArgb(24, 24, 27);
-            _menu.ForeColor = Color.FromArgb(237, 237, 239);
-            _menu.Font = new Font("Segoe UI", 9.5f, FontStyle.Regular);
+            _menu.ShowCheckMargin = false;
+            _menu.DropShadowEnabled = true;
+            _menu.AutoSize = true;
+            _menu.Padding = new Padding(0, 6, 0, 6);
+            _menu.BackColor = FluentDarkColorTable.Bg;
+            _menu.ForeColor = FluentDarkColorTable.FgPrimary;
+            _menu.Font = FluentDarkMenuRenderer.CreateUiFont(9.25f, FontStyle.Regular);
+            _menu.HandleCreated += delegate { NativeMethods.ApplyWin11FluentMenuStyle(_menu.Handle); };
+            _menu.Opening += delegate { NativeMethods.ApplyWin11FluentMenuStyle(_menu.Handle); };
 
-            _headerItem = new ToolStripMenuItem("PC Operator MCP — Iniciando...");
+            _headerItem = new ToolStripMenuItem("PC Operator MCP");
+            _headerItem.Tag = "header";
             _headerItem.Enabled = false;
+            _headerItem.AutoSize = false;
+            _headerItem.Size = new Size(menuWidth, 46);
 
-            _openItem = new ToolStripMenuItem("Abrir Panel de Control");
-            _openItem.Font = new Font(_menu.Font, FontStyle.Bold);
+            _openItem = CreateMenuItem("Abrir Panel de Control", "open", menuWidth, true);
             _openItem.Click += delegate { OpenOrFocusPanel(); };
 
-            _copyMcpItem = new ToolStripMenuItem("Copiar URL MCP");
+            _copyMcpItem = CreateMenuItem("Copiar URL MCP", "copy-mcp", menuWidth, false);
             _copyMcpItem.Click += delegate { CopyToClipboard(_current.McpUrl); };
 
-            _copyGeminiItem = new ToolStripMenuItem("Copiar URL Gemini (/mcp/gemini)");
+            _copyGeminiItem = CreateMenuItem("Copiar URL Gemini (/mcp/gemini)", "copy-gemini", menuWidth, false);
             _copyGeminiItem.Click += delegate { CopyToClipboard(_current.GeminiMcpUrl); };
 
-            _copyPinItem = new ToolStripMenuItem("Copiar PIN OAuth");
+            _copyPinItem = CreateMenuItem("Copiar PIN OAuth", "copy-pin", menuWidth, false);
             _copyPinItem.Click += delegate { CopyToClipboard(_current.Pin); };
 
-            _restartTunnelItem = new ToolStripMenuItem("Reiniciar Túnel");
+            _restartTunnelItem = CreateMenuItem("Reiniciar T\u00fanel", "restart", menuWidth, false);
             _restartTunnelItem.Click += delegate { TriggerTunnelAction("/internal/tray/tunnel/restart"); };
 
-            _toggleTunnelItem = new ToolStripMenuItem("Detener Túnel");
+            _toggleTunnelItem = CreateMenuItem("Detener T\u00fanel", "toggle", menuWidth, false);
             _toggleTunnelItem.Click += delegate
             {
                 string ep = string.Equals(_current.Status, "stopped", StringComparison.OrdinalIgnoreCase)
@@ -190,23 +522,22 @@ namespace PcOperatorTray
                 TriggerTunnelAction(ep);
             };
 
-            _shutdownItem = new ToolStripMenuItem("Apagar Daemon y Salir");
-            _shutdownItem.Tag = "danger";
+            _shutdownItem = CreateMenuItem("Apagar Daemon y Salir", "danger", menuWidth, false);
             _shutdownItem.Click += delegate { ShutdownDaemonAndExit(); };
 
             _menu.Items.AddRange(new ToolStripItem[]
             {
                 _headerItem,
-                new ToolStripSeparator(),
+                CreateSeparator(menuWidth),
                 _openItem,
-                new ToolStripSeparator(),
+                CreateSeparator(menuWidth),
                 _copyMcpItem,
                 _copyGeminiItem,
                 _copyPinItem,
-                new ToolStripSeparator(),
+                CreateSeparator(menuWidth),
                 _restartTunnelItem,
                 _toggleTunnelItem,
-                new ToolStripSeparator(),
+                CreateSeparator(menuWidth),
                 _shutdownItem
             });
 
@@ -231,6 +562,26 @@ namespace PcOperatorTray
             _pollTimer.Start();
 
             OnTick();
+        }
+
+        private ToolStripMenuItem CreateMenuItem(string text, string tag, int width, bool bold)
+        {
+            ToolStripMenuItem item = new ToolStripMenuItem(text);
+            item.Tag = tag;
+            item.AutoSize = false;
+            item.Size = new Size(width, 32);
+            item.Font = bold
+                ? FluentDarkMenuRenderer.CreateUiFont(9.25f, FontStyle.Bold)
+                : _menu.Font;
+            return item;
+        }
+
+        private static ToolStripSeparator CreateSeparator(int width)
+        {
+            ToolStripSeparator sep = new ToolStripSeparator();
+            sep.AutoSize = false;
+            sep.Size = new Size(width, 9);
+            return sep;
         }
 
         private void OnTick()
@@ -392,7 +743,20 @@ namespace PcOperatorTray
             }
 
             string modeName = FormatMode(s.Mode);
-            _headerItem.Text = string.Format("PC Operator MCP · {0} ({1})", statusLabel, modeName);
+            string niceStatus = statusLabel.Length > 1
+                ? statusLabel.Substring(0, 1).ToUpperInvariant() + statusLabel.Substring(1).ToLowerInvariant()
+                : statusLabel;
+            string sessSuffix = s.ActiveSessions > 0
+                ? string.Format(" \u00b7 {0} {1}", s.ActiveSessions, s.ActiveSessions == 1 ? "sesi\u00f3n" : "sesiones")
+                : "";
+            _menuRenderer.HeaderTitle = "PC Operator";
+            _menuRenderer.HeaderSubtitle = string.Format("{0} \u00b7 {1}{2}", niceStatus, modeName, sessSuffix);
+            _menuRenderer.StatusDotColor = visualState == "green"
+                ? FluentDarkColorTable.StatusGreen
+                : (visualState == "red" ? FluentDarkColorTable.StatusRed : FluentDarkColorTable.StatusAmber);
+            _menuRenderer.TunnelIsStopped = string.Equals(s.Status, "stopped", StringComparison.OrdinalIgnoreCase);
+            _headerItem.Text = string.Format("PC Operator MCP \u00b7 {0} ({1})", statusLabel, modeName);
+            _menu.Invalidate();
 
             _copyMcpItem.Enabled = !string.IsNullOrEmpty(s.McpUrl);
             _copyGeminiItem.Enabled = !string.IsNullOrEmpty(s.GeminiMcpUrl);

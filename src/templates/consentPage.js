@@ -73,6 +73,7 @@ export function renderConsentPage({
     })();
   </script>
   <title>${escapeHtml(msg.title)}</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2032%2032%22%20fill%3D%22none%22%3E%3Cpolyline%20points%3D%2212.2%2C2.4%202.4%2C2.4%202.4%2C29.6%2019.2%2C29.6%22%20stroke%3D%22%23e4e4e7%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22square%22%20stroke-linejoin%3D%22miter%22%2F%3E%3Cpolyline%20points%3D%2219.8%2C2.4%2029.6%2C2.4%2029.6%2C29.6%2025.4%2C29.6%22%20stroke%3D%22%23e4e4e7%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22square%22%20stroke-linejoin%3D%22miter%22%2F%3E%3Cpolyline%20points%3D%2213.4%2C2.4%2016%2C5.8%2018.6%2C2.4%22%20stroke%3D%22%23f97316%22%20stroke-width%3D%221.9%22%20stroke-linecap%3D%22square%22%20stroke-linejoin%3D%22miter%22%2F%3E%3Cpolyline%20points%3D%225.8%2C22.8%205.8%2C9.4%209.2%2C16.6%2012.6%2C9.4%2012.6%2C22.8%22%20stroke%3D%22%23e4e4e7%22%20stroke-width%3D%221.9%22%20stroke-linecap%3D%22square%22%20stroke-linejoin%3D%22miter%22%2F%3E%3Cpolyline%20points%3D%2219.6%2C9.4%2015.6%2C9.4%2015.6%2C22.8%2019.6%2C22.8%22%20stroke%3D%22%23f97316%22%20stroke-width%3D%221.9%22%20stroke-linecap%3D%22square%22%20stroke-linejoin%3D%22miter%22%2F%3E%3Cpolyline%20points%3D%2222.4%2C29.6%2022.4%2C9.4%2026.4%2C9.4%2026.4%2C16.2%2022.4%2C16.2%22%20stroke%3D%22%23e4e4e7%22%20stroke-width%3D%221.9%22%20stroke-linecap%3D%22square%22%20stroke-linejoin%3D%22miter%22%2F%3E%3C%2Fsvg%3E" />
   <style>
     :root {
       color-scheme: light dark;
@@ -262,7 +263,14 @@ export function renderConsentPage({
   <main class="card">
     <div class="top-bar">
       <div class="head">
-        <img class="logo" src="/admin/assets/favicon.svg?v=7" alt="" width="24" height="24" />
+        <svg class="logo" viewBox="0 0 32 32" width="24" height="24" fill="none" aria-hidden="true">
+          <polyline points="12.2,2.4 2.4,2.4 2.4,29.6 19.2,29.6" stroke="var(--fg)" stroke-width="1.8" stroke-linecap="square" stroke-linejoin="miter"/>
+          <polyline points="19.8,2.4 29.6,2.4 29.6,29.6 25.4,29.6" stroke="var(--fg)" stroke-width="1.8" stroke-linecap="square" stroke-linejoin="miter"/>
+          <polyline points="13.4,2.4 16,5.8 18.6,2.4" stroke="#f97316" stroke-width="1.9" stroke-linecap="square" stroke-linejoin="miter"/>
+          <polyline points="5.8,22.8 5.8,9.4 9.2,16.6 12.6,9.4 12.6,22.8" stroke="var(--fg)" stroke-width="1.9" stroke-linecap="square" stroke-linejoin="miter"/>
+          <polyline points="19.6,9.4 15.6,9.4 15.6,22.8 19.6,22.8" stroke="#f97316" stroke-width="1.9" stroke-linecap="square" stroke-linejoin="miter"/>
+          <polyline points="22.4,29.6 22.4,9.4 26.4,9.4 26.4,16.2 22.4,16.2" stroke="var(--fg)" stroke-width="1.9" stroke-linecap="square" stroke-linejoin="miter"/>
+        </svg>
         <div>
           <h1>${escapeHtml(msg.heading)}</h1>
           <div class="sub">${escapeHtml(msg.subtitle)}</div>

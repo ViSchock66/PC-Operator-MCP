@@ -1,7 +1,49 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { APP_VERSION } from './config.js';
 import { SkillCatalog } from './skills.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+function loadServerIcons() {
+  const icons = [];
+  const candidates = [
+    { rel: '../web/public/icon-192.png', mimeType: 'image/png', sizes: ['192x192'] },
+    { rel: '../web/public/favicon.svg', mimeType: 'image/svg+xml', sizes: ['any'] }
+  ];
+  for (const item of candidates) {
+    try {
+      const fullPath = path.resolve(__dirname, item.rel);
+      if (fs.existsSync(fullPath)) {
+        const b64 = fs.readFileSync(fullPath).toString('base64');
+        icons.push({
+          src: `data:${item.mimeType};base64,${b64}`,
+          mimeType: item.mimeType,
+          sizes: item.sizes
+        });
+      }
+    } catch {
+      // ignore missing icon asset
+    }
+  }
+  return icons;
+}
+
+const MCP_SERVER_DATA_ICONS = loadServerIcons();
+
+function resolveServerIcons(publicOrigin) {
+  const origin = String(publicOrigin || '').trim().replace(/\/+$/, '');
+  if (/^https:\/\//i.test(origin)) {
+    return [
+      { src: `${origin}/icon-192.png`, mimeType: 'image/png', sizes: ['192x192'] },
+      { src: `${origin}/favicon.svg`, mimeType: 'image/svg+xml', sizes: ['any'] }
+    ];
+  }
+  return MCP_SERVER_DATA_ICONS;
+}
 
 function okJson(data) {
   return {
@@ -302,7 +344,11 @@ export function createWorkspaceMcpServer(harness, options = {}) {
   const server = new McpServer(
     {
       name: 'gemini-pc-workspace-mcp',
-      version: APP_VERSION
+      title: isAgentsProfile ? 'Gemini PC Agents Mcp' : 'Gemini Pc Workspace Mcp',
+      version: APP_VERSION,
+      description: 'Local Windows Streamable HTTP MCP server with workspace tools, PowerShell, browser operator, and BYOK subagents.',
+      websiteUrl: 'https://github.com/ViSchock66/PC-Operator-MCP',
+      ...(resolveServerIcons(options.publicOrigin).length > 0 ? { icons: resolveServerIcons(options.publicOrigin) } : {})
     },
     {
       instructions

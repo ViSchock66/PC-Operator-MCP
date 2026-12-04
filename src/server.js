@@ -1,9 +1,15 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import cors from 'cors';
 import express from 'express';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { createLocalAdminRouter, createTrayInternalRouter } from './admin.js';
-import { McpOAuthService } from './auth.js';
+import { McpOAuthService, getPublicOrigin } from './auth.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 import { BUILTIN_OAUTH_PROVIDERS, ConfigManager } from './config.js';
 import { HandoffManager } from './handoff.js';
 import { createWorkspaceMcpServer } from './mcpTools.js';
@@ -128,6 +134,30 @@ export async function createMcpAppServer(options = {}) {
     res.status(200).type('text/plain').send('PC Workspace & Operator MCP server activo. Endpoint MCP: /mcp');
   });
 
+  // Public brand icons for MCP clients (serverInfo.icons, favicon crawlers, OAuth UIs).
+  const publicIconRoutes = [
+    { paths: ['/favicon.ico'], rel: '../panel/assets/pc-operator.ico', contentType: 'image/x-icon' },
+    { paths: ['/favicon.svg'], rel: '../web/public/favicon.svg', contentType: 'image/svg+xml' },
+    {
+      paths: ['/icon-192.png', '/favicon.png', '/logo.png', '/apple-touch-icon.png'],
+      rel: '../web/public/icon-192.png',
+      contentType: 'image/png'
+    }
+  ];
+  for (const route of publicIconRoutes) {
+    const absPath = path.resolve(__dirname, route.rel);
+    const buf = fs.existsSync(absPath) ? fs.readFileSync(absPath) : null;
+    if (!buf) continue;
+    for (const p of route.paths) {
+      app.get(p, (_req, res) => {
+        res.setHeader('Content-Type', route.contentType);
+        res.setHeader('Cache-Control', 'public, max-age=86400');
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        res.status(200).send(buf);
+      });
+    }
+  }
+
   app.use(authService.createAuthRouter());
 
   let stateNotifyTimer = null;
@@ -196,6 +226,7 @@ export async function createMcpAppServer(options = {}) {
       }
     }
 
+    const publicOrigin = getPublicOrigin(req, configManager);
     const mcpServer = createWorkspaceMcpServer(clientHarness, {
       operatorBridge: clientOperator,
       operatorTools,
@@ -208,6 +239,7 @@ export async function createMcpAppServer(options = {}) {
       clientLabel,
       isGeminiClient,
       toolProfile,
+      publicOrigin,
       onToolEvent: ({ tool, args, ok, durationMs, error }) => {
         sessionStore.touch(sessionKey, { clientLabel, tool });
         handoffManager?.recordToolCall({
