@@ -6,6 +6,7 @@ const en: TranslationSchema = {
     brand: 'PC Operator',
     navLabel: 'Primary navigation',
     attention: 'Needs attention',
+    daemonActive: 'Daemon running · v{version}',
   },
   nav: {
     home: 'Home',

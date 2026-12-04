@@ -1,7 +1,7 @@
 import type { ComponentChildren } from 'preact';
 import { Icon, type FluentIconName } from './Icon';
 
-export type ButtonVariant = 'default' | 'accent' | 'subtle';
+export type ButtonVariant = 'default' | 'accent' | 'subtle' | 'danger';
 
 export interface ButtonProps {
   variant?: ButtonVariant;
@@ -18,11 +18,13 @@ export interface ButtonProps {
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   default:
-    'bg-control hover:bg-control-hover active:bg-subtle-active border border-stroke-control border-b-stroke-bottom text-fg',
+    'bg-control hover:bg-control-hover active:bg-subtle-active border border-stroke-control border-b-stroke-bottom text-fg font-medium',
   accent:
     'bg-accent hover:bg-accent-hover text-on-accent border border-transparent font-semibold',
   subtle:
     'bg-transparent hover:bg-subtle-hover active:bg-subtle-active border border-transparent text-fg',
+  danger:
+    'bg-critical/12 hover:bg-critical/20 active:bg-critical/25 border border-transparent text-critical font-medium',
 };
 
 export function Button({
@@ -46,7 +48,7 @@ export function Button({
       onClick={onClick}
       title={title}
       aria-label={ariaLabel}
-      class={`inline-flex h-8 min-h-8 items-center justify-center gap-2 rounded px-3 text-[14px] leading-5 transition-[background-color,border-color,opacity] duration-[83ms] ease-[var(--ease-fluent)] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap ${VARIANT_CLASSES[variant]} ${className}`}
+      class={`inline-flex h-8 min-h-8 items-center justify-center gap-2 rounded-md px-3 text-[14px] leading-5 transition-[background-color,border-color,opacity] duration-[83ms] ease-[var(--ease-fluent)] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap ${VARIANT_CLASSES[variant]} ${className}`}
     >
       {children}
     </button>
@@ -77,7 +79,7 @@ export function IconButton({
       title={label}
       disabled={disabled}
       onClick={onClick}
-      class={`inline-flex h-8 w-8 items-center justify-center rounded bg-transparent hover:bg-subtle-hover active:bg-subtle-active text-fg-2 hover:text-fg transition-[background-color,color] duration-[83ms] ease-[var(--ease-fluent)] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed shrink-0 ${className}`}
+      class={`inline-flex h-8 w-8 items-center justify-center rounded-md bg-transparent hover:bg-subtle-hover active:bg-subtle-active text-fg-2 hover:text-fg transition-[background-color,color] duration-[83ms] ease-[var(--ease-fluent)] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed shrink-0 ${className}`}
     >
       <Icon name={icon} size={size} />
     </button>

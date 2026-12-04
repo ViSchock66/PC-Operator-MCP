@@ -1,4 +1,4 @@
-﻿import { t } from '../i18n';
+import { t } from '../i18n';
 import { formatHash, type PageId } from '../state/router';
 import { Icon, type FluentIconName } from './Icon';
 
@@ -13,10 +13,13 @@ export function NavView({
   activePage,
   items,
   footerItem,
+  status,
 }: {
   activePage: PageId;
   items: NavItemDef[];
   footerItem: NavItemDef;
+  /** Texto del pie, p. ej. «Daemon activo · v0.9.0». Sin valor, el pie no se muestra. */
+  status?: string;
 }) {
   const renderLink = (item: NavItemDef) => {
     const active = activePage === item.id;
@@ -34,19 +37,13 @@ export function NavView({
         aria-current={active ? 'page' : undefined}
         aria-label={item.label}
         title={item.label}
-        class={`group relative flex h-9 items-center gap-3 rounded px-3 text-[14px] leading-5 no-underline transition-[background-color] duration-[83ms] ease-[var(--ease-fluent)] ${
+        class={`group flex h-9 items-center justify-center gap-3 rounded-md px-0 text-[14px] leading-5 no-underline transition-[background-color] duration-[83ms] ease-[var(--ease-fluent)] min-[1008px]:justify-start min-[1008px]:px-3 ${
           active
-            ? 'bg-subtle-hover text-fg font-semibold'
+            ? 'bg-subtle-hover text-fg font-medium'
             : 'text-fg-2 hover:bg-subtle-hover hover:text-fg'
         }`}
       >
-        {active ? (
-          <span
-            aria-hidden="true"
-            class="absolute left-0 top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-full bg-accent"
-          />
-        ) : null}
-        <Icon name={item.icon} filled={active} size={16} />
+        <Icon name={item.icon} size={16} />
         <span class="hidden min-[1008px]:inline truncate">{item.label}</span>
         {item.attentionSeverity ? (
           <span
@@ -59,27 +56,38 @@ export function NavView({
   };
 
   return (
-    <aside class="flex w-12 min-[1008px]:w-[280px] shrink-0 flex-col justify-between bg-bg px-1.5 min-[1008px]:px-3 py-3 select-none">
+    <aside class="flex w-12 min-[1008px]:w-[232px] shrink-0 flex-col justify-between bg-bg px-1.5 min-[1008px]:px-3 pt-6 pb-5 select-none">
       <div>
-        <div class="mb-4 flex h-9 items-center gap-2.5 px-2 min-[1008px]:px-3">
+        <div class="mb-7 flex h-9 items-center justify-center gap-3 px-0 min-[1008px]:justify-start min-[1008px]:px-3">
           <img
             src="/admin/assets/favicon.svg?v=7"
             alt=""
-            width={18}
-            height={18}
-            class="h-[18px] w-[18px] shrink-0"
+            width={26}
+            height={26}
+            class="h-[26px] w-[26px] shrink-0"
           />
-          <span class="hidden min-[1008px]:inline text-[12px] leading-4 font-semibold text-fg-2 truncate">
+          <span class="hidden min-[1008px]:inline text-[13px] leading-4 font-semibold text-fg truncate">
             {t('app.brand')}
           </span>
         </div>
 
-        <nav aria-label={t('app.navLabel')} class="flex flex-col gap-1">
+        <nav aria-label={t('app.navLabel')} class="flex flex-col gap-0.5">
           {items.map(renderLink)}
         </nav>
       </div>
 
-      <div class="pt-2">{renderLink(footerItem)}</div>
+      <div class="flex flex-col gap-2 pt-2">
+        {renderLink(footerItem)}
+        {status ? (
+          <div
+            title={status}
+            class="flex items-center justify-center gap-2 px-0 text-[12px] leading-4 text-fg-2 min-[1008px]:justify-start min-[1008px]:px-3"
+          >
+            <span aria-hidden="true" class="h-1.5 w-1.5 shrink-0 rounded-full bg-success" />
+            <span class="hidden truncate min-[1008px]:inline">{status}</span>
+          </div>
+        ) : null}
+      </div>
     </aside>
   );
 }

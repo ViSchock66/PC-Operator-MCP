@@ -4,6 +4,7 @@ const es = {
     brand: 'PC Operator',
     navLabel: 'Navegación principal',
     attention: 'Requiere atención',
+    daemonActive: 'Daemon activo · v{version}',
   },
   nav: {
     home: 'Inicio',

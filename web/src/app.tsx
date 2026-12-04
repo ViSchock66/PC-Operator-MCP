@@ -45,7 +45,12 @@ export function App() {
 
   return (
     <div class="flex h-screen overflow-hidden bg-bg text-fg">
-      <NavView activePage={page} items={navItems} footerItem={footerItem} />
+      <NavView
+        activePage={page}
+        items={navItems}
+        footerItem={footerItem}
+        status={s ? t('app.daemonActive', { version: s.server.version }) : undefined}
+      />
 
       <main ref={mainRef} class="min-w-0 flex-1 overflow-y-auto px-6 min-[1008px]:px-10 py-8">
         <div class="mx-auto max-w-[1000px]">

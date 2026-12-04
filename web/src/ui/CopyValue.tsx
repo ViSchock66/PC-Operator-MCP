@@ -6,12 +6,15 @@ import { IconButton } from './Button';
 export function CopyValue({
   value,
   secret = false,
+  plain = false,
   toastMessage,
   copyLabel,
   class: className = '',
 }: {
   value: string;
   secret?: boolean;
+  /** Texto monoespaciado sin caja, alineado a la derecha (filas «etiqueta + valor» de Inicio). */
+  plain?: boolean;
   toastMessage?: string;
   copyLabel?: string;
   class?: string;
@@ -19,7 +22,8 @@ export function CopyValue({
   const [revealed, setRevealed] = useState(false);
   const [copied, setCopied] = useState(false);
 
-  const display = secret && !revealed ? '••••••••' : value || '--';
+  const masked = secret && !revealed;
+  const display = masked ? '••••••••' : value || '--';
   const canCopy = Boolean(value && value !== '--');
 
   const handleCopy = async () => {
@@ -29,12 +33,15 @@ export function CopyValue({
     setTimeout(() => setCopied(false), 1200);
   };
 
+  const valueClass = plain
+    ? `min-w-0 truncate text-right font-mono text-[13px] leading-5 text-fg/90 select-all ${
+        masked ? 'tracking-[0.18em]' : ''
+      }`
+    : 'min-w-0 truncate rounded-md bg-control px-2.5 py-1 font-mono text-[13px] leading-5 text-fg select-all';
+
   return (
     <div class={`flex min-w-0 items-center gap-1 ${className}`}>
-      <span
-        class="min-w-0 truncate rounded bg-control px-2.5 py-1 font-mono text-[13px] leading-5 text-fg select-all"
-        title={secret && !revealed ? undefined : value}
-      >
+      <span class={valueClass} title={masked ? undefined : value}>
         {display}
       </span>
       {secret ? (

@@ -48,7 +48,7 @@ export function InfoBar({
   return (
     <div
       role="status"
-      class={`flex flex-wrap items-center justify-between gap-3 rounded border border-stroke-card px-4 py-3 ${INFOBAR_BG[severity]}`}
+      class={`flex flex-wrap items-center justify-between gap-3 rounded-md border border-stroke-card px-4 py-3 ${INFOBAR_BG[severity]}`}
     >
       <div class="flex min-w-0 flex-1 items-start gap-3">
         <Icon name={cfg.icon} filled size={18} class={`${cfg.colorClass} mt-0.5`} />
