@@ -52,8 +52,8 @@ export function App() {
         status={s ? t('app.daemonActive', { version: s.server.version }) : undefined}
       />
 
-      <main ref={mainRef} class="min-w-0 flex-1 overflow-y-auto px-6 min-[1008px]:px-10 py-8">
-        <div class="mx-auto max-w-[1000px]">
+      <main ref={mainRef} class="min-w-0 flex-1 overflow-y-auto px-6 min-[1008px]:px-12 pt-10 pb-14">
+        <div class="max-w-[900px]">
           {page === 'home' ? <HomePage /> : null}
           {page === 'connection' ? <ConnectionPage /> : null}
           {page === 'workspaces' ? <WorkspacesPage /> : null}

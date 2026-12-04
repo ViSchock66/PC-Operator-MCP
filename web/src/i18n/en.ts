@@ -113,6 +113,10 @@ const en: TranslationSchema = {
     recentActivityTitle: 'Recent activity',
     viewAll: 'View all',
     noRecentActivity: 'No events recorded yet.',
+    colTime: 'Time',
+    colClient: 'Client',
+    colTool: 'Tool',
+    colDuration: 'Duration',
   },
   connection: {
     tabTunnel: 'Tunnel',

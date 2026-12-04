@@ -8,15 +8,19 @@ import { applyStateUpdate, logsSignal, stateSignal, tickSignal, uptimeSyncSignal
 import { Button, IconButton } from '../ui/Button';
 import { ContentDialog } from '../ui/ContentDialog';
 import { CopyValue } from '../ui/CopyValue';
-import { BrandIcon, Icon } from '../ui/Icon';
+import { BrandIcon } from '../ui/Icon';
 import { PageHeader } from '../ui/NavView';
 import { SettingsCard, SettingsGroup } from '../ui/Settings';
-import { InfoBar, StatusGlyph } from '../ui/Status';
+import { InfoBar } from '../ui/Status';
 import { pushToast } from '../ui/Toast';
 import { ToggleSwitch } from '../ui/ToggleSwitch';
 
 // Cantidad de eventos que muestra la tarjeta "Actividad reciente" (con scroll interno).
 const RECENT_LOGS_LIMIT = 10;
+
+// Las llamadas a herramientas se registran como «[Cliente] herramienta (123ms)». Lo demás
+// (errores, avisos, otros orígenes) se muestra como mensaje sin separar en columnas.
+const TOOL_CALL_LOG = /^\[(.+?)\]\s+(\S+)\s+\((\d+)ms\)\s*$/;
 
 export function HomePage() {
   const s = stateSignal.value;
@@ -147,6 +151,15 @@ export function HomePage() {
 
   const recentLogs = logsSignal.value.slice(-RECENT_LOGS_LIMIT);
 
+  const statusDotClass =
+    derived.severity === 'success'
+      ? 'bg-success'
+      : derived.severity === 'caution'
+        ? 'bg-caution'
+        : derived.severity === 'critical'
+          ? 'bg-critical'
+          : 'bg-fg-3';
+
   return (
     <div>
       <PageHeader title={t('nav.home')} />
@@ -163,7 +176,7 @@ export function HomePage() {
                   href={tun.actionUrl}
                   target="_blank"
                   rel="noopener"
-                  class="inline-flex h-8 items-center rounded bg-accent px-3 text-[14px] font-semibold text-on-accent no-underline hover:bg-accent-hover"
+                  class="inline-flex h-8 items-center rounded-md bg-accent px-3 text-[14px] font-semibold text-on-accent no-underline hover:bg-accent-hover"
                 >
                   {t('home.bannerOpenTailscale')}
                 </a>
@@ -198,14 +211,14 @@ export function HomePage() {
       </div>
 
       {/* Hero status card */}
-      <div class="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-stroke-card bg-card p-5">
-        <div class="flex min-w-0 items-center gap-4">
-          <StatusGlyph severity={derived.severity} size={32} />
-          <div class="min-w-0">
-            <div class="font-display text-[20px] leading-7 font-semibold text-fg">
-              {t(derived.titleKey)}
-            </div>
-            <div class="text-[14px] leading-5 text-fg-2 truncate">{subtitle}</div>
+      <div class="flex flex-wrap items-center justify-between gap-4 rounded-md border border-stroke-card bg-card p-6">
+        <div class="min-w-0">
+          <div class="font-display text-[22px] leading-[30px] font-semibold text-fg">
+            {t(derived.titleKey)}
+          </div>
+          <div class="mt-0.5 flex items-center gap-2 text-[14px] leading-5 text-fg-2">
+            <span aria-hidden="true" class={`h-2 w-2 shrink-0 rounded-full ${statusDotClass}`} />
+            <span class="truncate">{subtitle}</span>
           </div>
         </div>
         <div class="flex items-center gap-2 shrink-0">
@@ -222,9 +235,9 @@ export function HomePage() {
             onClick={handleRestartTunnel}
           />
           <Button
+            variant="danger"
             onClick={() => setConfirmLockdown(true)}
             disabled={busyLockdown}
-            class="border-red-500/40 text-red-500 hover:bg-red-500/10"
           >
             {t('home.lockdownBtn')}
           </Button>
@@ -236,25 +249,29 @@ export function HomePage() {
           icon="globe"
           title={t('home.mcpUrlTitle')}
           description={t('home.mcpUrlDesc')}
-          action={<CopyValue value={mcpUrl} class="max-w-[380px] min-[1180px]:max-w-[540px]" />}
+          fluidAction
+          action={<CopyValue plain value={mcpUrl} class="min-w-0 flex-1 justify-end" />}
         />
         <SettingsCard
           iconSlot={<BrandIcon name="gemini" size={20} class="text-fg-2" />}
           title={t('home.geminiUrlTitle')}
-          action={<CopyValue value={geminiUrl} class="max-w-[380px] min-[1180px]:max-w-[540px]" />}
+          fluidAction
+          action={<CopyValue plain value={geminiUrl} class="min-w-0 flex-1 justify-end" />}
         />
         <SettingsCard
           icon="key"
           title={t('home.pinTitle')}
           description={t('home.pinDesc')}
+          tight
           action={
-            <div class="flex items-center gap-2">
+            <div class="flex items-center gap-1">
               <CopyValue
+                plain
                 value={s.auth.pin}
                 secret
                 toastMessage={t('home.pinCopied')}
               />
-              <Button onClick={() => navigate('connection', 'auth')}>
+              <Button class="ml-2" onClick={() => navigate('connection', 'auth')}>
                 {t('home.changePinBtn')}
               </Button>
             </div>
@@ -268,7 +285,7 @@ export function HomePage() {
         />
       </SettingsGroup>
 
-      <SettingsGroup title={t('home.groupStatus')}>
+      <SettingsGroup title={t('home.groupStatus')} grid>
         <SettingsCard
           iconSlot={<BrandIcon name="tailscale" size={20} class="text-fg-2" />}
           title={t('home.tailscaleTitle')}
@@ -320,10 +337,9 @@ export function HomePage() {
         action={
           <a
             href="#/activity"
-            class="inline-flex items-center gap-1 text-[13px] text-accent-text hover:underline no-underline"
+            class="text-[13px] text-accent-text hover:underline no-underline"
           >
-            <span>{t('home.viewAll')}</span>
-            <Icon name="chevron_right" size={14} />
+            {t('home.viewAll')}
           </a>
         }
       >
@@ -336,35 +352,53 @@ export function HomePage() {
             const el = e.currentTarget;
             stickToNewestRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
           }}
-          class="max-h-[164px] overflow-y-auto rounded border border-stroke-card bg-card px-4 py-3 font-mono text-[12px] leading-5"
+          class="max-h-[216px] overflow-auto rounded-md border border-stroke-card bg-card"
         >
           {recentLogs.length === 0 ? (
-            <div class="font-sans text-[13px] text-fg-3">{t('home.noRecentActivity')}</div>
+            <div class="px-4 py-3 text-[13px] text-fg-3">{t('home.noRecentActivity')}</div>
           ) : (
-            <div class="flex flex-col gap-0.5">
-              {recentLogs.map((entry, idx) => (
-                <div key={`${entry.ts ?? idx}-${idx}`} class="flex gap-3 truncate">
-                  <span class="shrink-0 text-fg-3">{formatClock(entry.ts)}</span>
-                  <span class="w-24 shrink-0 truncate text-fg-2">
-                    [{entry.source || 'app'}]
-                  </span>
-                  <span
-                    class={`min-w-0 truncate ${
-                      entry.level === 'error'
-                        ? 'text-critical'
-                        : entry.level === 'warn'
-                          ? 'text-caution'
-                          : 'text-fg'
-                    }`}
+            <div class="min-w-[560px] pb-2">
+              <div class="sticky top-0 z-10 flex h-9 items-center gap-4 bg-card px-4 pt-2 text-[12px] leading-4 text-fg-2">
+                <span class="w-[72px] shrink-0">{t('home.colTime')}</span>
+                <span class="w-24 shrink-0">{t('home.colClient')}</span>
+                <span class="min-w-0 flex-1">{t('home.colTool')}</span>
+                <span class="w-20 shrink-0 text-right">{t('home.colDuration')}</span>
+              </div>
+              {recentLogs.map((entry, idx) => {
+                const call = TOOL_CALL_LOG.exec(entry.message);
+                const tone =
+                  entry.level === 'error'
+                    ? 'text-critical'
+                    : entry.level === 'warn'
+                      ? 'text-caution'
+                      : 'text-fg/90';
+                return (
+                  <div
+                    key={`${entry.ts ?? idx}-${idx}`}
+                    class="flex h-[30px] items-center gap-4 px-4 font-mono text-[12px] leading-4"
                   >
-                    {entry.message}
-                  </span>
-                </div>
-              ))}
+                    <span class="w-[72px] shrink-0 text-fg-2">{formatClock(entry.ts)}</span>
+                    <span class="w-24 shrink-0 truncate text-fg-2">
+                      {call ? call[1] : entry.source || 'app'}
+                    </span>
+                    {call ? (
+                      <>
+                        <span class={`min-w-0 flex-1 truncate ${tone}`}>{call[2]}</span>
+                        <span class="w-20 shrink-0 text-right tabular-nums text-fg-2">
+                          {call[3]} ms
+                        </span>
+                      </>
+                    ) : (
+                      <span class={`min-w-0 flex-1 truncate ${tone}`} title={entry.message}>
+                        {entry.message}
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
-        </div>
-      </SettingsGroup>
+        </div>      </SettingsGroup>
 
       <ContentDialog
         open={confirmLockdown}

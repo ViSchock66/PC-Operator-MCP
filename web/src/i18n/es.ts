@@ -111,6 +111,10 @@ const es = {
     recentActivityTitle: 'Actividad reciente',
     viewAll: 'Ver todo',
     noRecentActivity: 'Sin eventos registrados todavía.',
+    colTime: 'Hora',
+    colClient: 'Cliente',
+    colTool: 'Herramienta',
+    colDuration: 'Duración',
   },
   connection: {
     tabTunnel: 'Túnel',
