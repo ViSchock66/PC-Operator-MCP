@@ -139,7 +139,7 @@ export function HandoffPage({ embedded = false }: { embedded?: boolean } = {}) {
         </div>
 
         {trails.length === 0 ? (
-          <div class="rounded border border-stroke-card bg-card px-4 py-3 text-[13px] text-fg-3">
+          <div class="rounded-md bg-card px-4 py-3 text-[13px] text-fg-3">
             {t('handoff.trailsEmpty')}
           </div>
         ) : (
@@ -157,7 +157,7 @@ export function HandoffPage({ embedded = false }: { embedded?: boolean } = {}) {
             return (
               <div
                 key={tr.trailKey}
-                class="rounded border border-stroke-card bg-card overflow-hidden"
+                class="rounded-md bg-card overflow-hidden"
               >
                 <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
                   <div class="flex min-w-0 flex-1 items-start gap-3">
@@ -262,7 +262,7 @@ export function HandoffPage({ embedded = false }: { embedded?: boolean } = {}) {
 
       <SettingsGroup title={t('handoff.groupCheckpoints')}>
         {checkpoints.length === 0 ? (
-          <div class="rounded border border-stroke-card bg-card px-4 py-3 text-[13px] text-fg-3">
+          <div class="rounded-md bg-card px-4 py-3 text-[13px] text-fg-3">
             {t('handoff.checkpointsEmpty')}
           </div>
         ) : (

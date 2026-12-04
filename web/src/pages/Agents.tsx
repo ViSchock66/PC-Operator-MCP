@@ -136,7 +136,7 @@ function TasksSubtab() {
   return (
     <div>
       <SettingsGroup title={t('agents.groupNewTask')}>
-        <div class="rounded border border-stroke-card bg-card p-4 space-y-3">
+        <div class="rounded-md bg-card p-4 space-y-3">
           <div class="grid gap-3 min-[760px]:grid-cols-2">
             <TextField
               value={title}
@@ -158,7 +158,7 @@ function TasksSubtab() {
             onInput={(e) => setInstructions((e.target as HTMLTextAreaElement).value)}
             placeholder={t('agents.taskInstructionsPlaceholder')}
             rows={3}
-            class="w-full rounded border border-stroke-ctrl bg-ctrl px-3 py-2 text-[13px] text-fg outline-none focus:border-accent"
+            class="w-full rounded-md border border-stroke-ctrl bg-ctrl px-3 py-2 text-[13px] text-fg outline-none focus:border-accent"
           />
           <div class="flex flex-wrap items-center gap-2">
             <div class="min-w-[220px] flex-1">
@@ -276,7 +276,7 @@ function TasksSubtab() {
                       </div>
                     ) : null}
                     {task.result ? (
-                      <div class="rounded border border-stroke-card bg-card p-3 space-y-1">
+                      <div class="rounded-md bg-bg/50 p-3 space-y-1">
                         <div class="font-semibold text-fg">
                           {t('agents.detailResult')}
                           {task.result.provider ? ` (${task.result.provider}/${task.result.model || ''})` : ''}

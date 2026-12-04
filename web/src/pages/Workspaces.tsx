@@ -215,7 +215,7 @@ export function WorkspacesPage() {
         </div>
 
         {filtered.length === 0 ? (
-          <div class="rounded border border-stroke-card bg-card px-4 py-3 text-[13px] text-fg-3">
+          <div class="rounded-md bg-card px-4 py-3 text-[13px] text-fg-3">
             {t('workspaces.emptyFilter')}
           </div>
         ) : (

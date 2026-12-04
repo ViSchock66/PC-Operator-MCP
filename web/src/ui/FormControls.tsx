@@ -107,15 +107,39 @@ export interface CheckboxProps {
 
 export function Checkbox({ id, checked, onChange, label, disabled = false }: CheckboxProps) {
   return (
-    <label class="inline-flex items-center gap-2.5 text-[14px] text-fg cursor-pointer select-none">
+    <label
+      class={`inline-flex items-center gap-2.5 text-[14px] text-fg select-none ${
+        disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
+      }`}
+    >
       <input
         id={id}
         type="checkbox"
         checked={checked}
         disabled={disabled}
         onChange={(e) => onChange((e.currentTarget as HTMLInputElement).checked)}
-        class="h-4 w-4 rounded-[3px] accent-accent cursor-pointer"
+        class="peer sr-only"
       />
+      <span
+        aria-hidden="true"
+        class={`flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border transition-colors peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-fg ${
+          checked ? 'border-accent bg-accent text-on-accent' : 'border-stroke-control bg-transparent'
+        }`}
+      >
+        {checked ? (
+          <svg
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            class="h-3 w-3"
+          >
+            <path d="M3.5 8.5 6.5 11.5 12.5 4.5" />
+          </svg>
+        ) : null}
+      </span>
       <span>{label}</span>
     </label>
   );

@@ -1,4 +1,4 @@
-﻿import { getServerMessages, normalizeLanguage, normalizeTheme } from '../i18n.js';
+import { getServerMessages, normalizeLanguage, normalizeTheme } from '../i18n.js';
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -41,7 +41,7 @@ export function renderLoginHtml({ lang = 'en', theme = 'system', errorMessage = 
       var tc = document.createElement('meta');
       tc.name = 'theme-color';
       tc.id = 'meta-theme-color';
-      tc.content = isDark ? '#202020' : '#f3f3f3';
+      tc.content = isDark ? '#1c1a19' : '#f3f3f3';
       document.head.appendChild(tc);
     })();
   </script>
@@ -52,18 +52,18 @@ export function renderLoginHtml({ lang = 'en', theme = 'system', errorMessage = 
   <style>
     :root {
       color-scheme: light dark;
-      --bg: light-dark(#f3f3f3, #202020);
-      --card: light-dark(#fbfbfb, #2b2b2b);
+      --bg: light-dark(#f3f3f3, #1c1a19);
+      --card: light-dark(#fbfbfb, #252321);
       --control: light-dark(rgba(255,255,255,0.7), rgba(255,255,255,0.061));
       --control-hover: light-dark(#f9f9f9, rgba(255,255,255,0.084));
       --stroke-card: light-dark(rgba(0,0,0,0.0578), rgba(0,0,0,0.2));
       --stroke-control: light-dark(rgba(0,0,0,0.0578), rgba(255,255,255,0.093));
-      --fg: light-dark(#1b1b1b, #ffffff);
-      --fg-2: light-dark(#616161, rgba(255,255,255,0.786));
-      --fg-3: light-dark(#8a8a8a, rgba(255,255,255,0.544));
-      --accent: light-dark(#005fb8, #60cdff);
-      --accent-hover: light-dark(#196ebf, #52bfe8);
-      --on-accent: light-dark(#ffffff, #000000);
+      --fg: light-dark(#1b1b1b, #edeae6);
+      --fg-2: light-dark(#616161, #a8a29c);
+      --fg-3: light-dark(#8a8a8a, #99938d);
+      --accent: light-dark(#005fb8, #c98a62);
+      --accent-hover: light-dark(#196ebf, #d69a74);
+      --on-accent: light-dark(#ffffff, #1c1a19);
       --err-bg: light-dark(#fde7e9, #442726);
       --err-fg: light-dark(#c42b1c, #ff99a4);
     }
@@ -92,8 +92,7 @@ export function renderLoginHtml({ lang = 'en', theme = 'system', errorMessage = 
       width: 100%;
       max-width: 420px;
       background: var(--card);
-      border: 1px solid var(--stroke-card);
-      border-radius: 8px;
+      border-radius: 6px;
       padding: 24px;
     }
     .top {
@@ -133,8 +132,7 @@ export function renderLoginHtml({ lang = 'en', theme = 'system', errorMessage = 
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      border-radius: 4px;
-      border: 1px solid var(--stroke-control);
+      border-radius: 6px;
       background: var(--control);
       color: var(--fg-2);
       cursor: pointer;
@@ -142,8 +140,7 @@ export function renderLoginHtml({ lang = 'en', theme = 'system', errorMessage = 
     .icon-btn:hover { background: var(--control-hover); color: var(--fg); }
     .lang-group {
       display: inline-flex;
-      border-radius: 4px;
-      border: 1px solid var(--stroke-control);
+      border-radius: 6px;
       background: var(--control);
       overflow: hidden;
     }
@@ -165,7 +162,7 @@ export function renderLoginHtml({ lang = 'en', theme = 'system', errorMessage = 
     .err {
       margin: 0 0 14px;
       padding: 10px 12px;
-      border-radius: 4px;
+      border-radius: 6px;
       border: 1px solid var(--stroke-card);
       background: var(--err-bg);
       color: var(--err-fg);
@@ -187,9 +184,8 @@ export function renderLoginHtml({ lang = 'en', theme = 'system', errorMessage = 
       width: 100%;
       height: 32px;
       padding: 0 10px;
-      border-radius: 4px;
+      border-radius: 6px;
       border: 1px solid var(--stroke-control);
-      border-bottom: 1px solid var(--fg-3);
       background: var(--control);
       color: var(--fg);
       font-family: "Cascadia Mono", "Cascadia Code", Consolas, monospace;
@@ -199,12 +195,12 @@ export function renderLoginHtml({ lang = 'en', theme = 'system', errorMessage = 
     input[type="password"]:focus {
       outline: none;
       background: var(--card);
-      border-bottom: 2px solid var(--accent);
+      border-color: var(--accent);
     }
     .submit-btn {
       width: 100%;
       height: 32px;
-      border-radius: 4px;
+      border-radius: 6px;
       border: 0;
       background: var(--accent);
       color: var(--on-accent);
@@ -279,7 +275,7 @@ export function renderLoginHtml({ lang = 'en', theme = 'system', errorMessage = 
             document.documentElement.dataset.theme = target;
             syncIcon(target);
           }
-          if (tcMeta) tcMeta.setAttribute('content', target === 'dark' ? '#202020' : '#f3f3f3');
+          if (tcMeta) tcMeta.setAttribute('content', target === 'dark' ? '#1c1a19' : '#f3f3f3');
         });
       }
     })();

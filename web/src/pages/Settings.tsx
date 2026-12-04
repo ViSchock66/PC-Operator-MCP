@@ -140,7 +140,7 @@ export function SettingsPage() {
           action={
             <Button
               onClick={() => setConfirmShutdown(true)}
-              class="text-critical border-critical/30"
+              variant="danger"
             >
               {t('settings.shutdownBtn')}
             </Button>

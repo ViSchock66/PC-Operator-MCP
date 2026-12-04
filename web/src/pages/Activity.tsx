@@ -86,7 +86,7 @@ export function ActivityPage() {
 
       <div
         ref={boxRef}
-        class="min-h-0 flex-1 overflow-y-auto rounded border border-stroke-card bg-card px-4 py-3 font-mono text-[12px] leading-5"
+        class="min-h-0 flex-1 overflow-y-auto rounded-md bg-card px-4 py-3 font-mono text-[12px] leading-5"
       >
         {visibleLogs.length === 0 ? (
           <div class="font-sans text-[13px] text-fg-3">{t('activity.empty')}</div>

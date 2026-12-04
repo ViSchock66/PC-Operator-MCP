@@ -84,7 +84,7 @@ export function ContentDialog({
       </div>
       <form
         method="dialog"
-        class="flex justify-end gap-2 border-t border-stroke-card bg-bg px-6 py-4"
+        class="flex justify-end gap-2 bg-bg px-6 py-4"
       >
         {onConfirm ? (
           <>

@@ -253,10 +253,10 @@ function TunnelSubtab({ state: s }: { state: AdminState }) {
             return (
               <label
                 key={m.id}
-                class={`flex cursor-pointer items-start gap-3 rounded border p-3.5 transition-[background-color,border-color] duration-[83ms] ${
+                class={`flex cursor-pointer items-start gap-3 rounded-md p-3.5 transition-[background-color,box-shadow] duration-[83ms] ${
                   selected
-                    ? 'border-accent bg-card-hover'
-                    : 'border-stroke-card bg-card hover:bg-card-hover'
+                    ? 'bg-card-hover ring-1 ring-accent/50'
+                    : 'bg-card hover:bg-card-hover'
                 }`}
               >
                 <input
@@ -265,8 +265,20 @@ function TunnelSubtab({ state: s }: { state: AdminState }) {
                   value={m.id}
                   checked={selected}
                   onChange={() => setMode(m.id)}
-                  class="mt-1 accent-accent cursor-pointer"
+                  class="sr-only peer"
                 />
+                <span
+                  aria-hidden="true"
+                  class={`mt-1 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border transition-colors duration-[83ms] peer-focus-visible:ring-2 peer-focus-visible:ring-fg/60 ${
+                    selected ? 'border-accent' : 'border-stroke-control'
+                  }`}
+                >
+                  <span
+                    class={`h-2 w-2 rounded-full transition-colors duration-[83ms] ${
+                      selected ? 'bg-accent' : 'bg-transparent'
+                    }`}
+                  />
+                </span>
                 <div class="min-w-0">
                   <div class="flex items-center gap-2 text-[14px] font-semibold text-fg">
                     {m.brand ? <BrandIcon name={m.brand} size={15} class="text-fg-2" /> : null}
@@ -280,7 +292,7 @@ function TunnelSubtab({ state: s }: { state: AdminState }) {
         </div>
 
         {mode === 'tailscale' ? (
-          <div class="rounded border border-stroke-card bg-card p-4">
+          <div class="rounded-md bg-card p-4">
             <label for="input-public-url" class="block text-[14px] text-fg mb-1.5">
               {t('connection.publicUrlLabel')}
             </label>
@@ -296,7 +308,7 @@ function TunnelSubtab({ state: s }: { state: AdminState }) {
         ) : null}
 
         {mode === 'cloudflare-named' ? (
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded border border-stroke-card bg-card p-4">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-md bg-card p-4">
             <div>
               <label for="input-custom-domain" class="block text-[14px] text-fg mb-1.5">
                 {t('connection.customDomainLabel')}

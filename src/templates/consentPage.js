@@ -1,4 +1,4 @@
-﻿import { getServerMessages, normalizeLanguage } from '../i18n.js';
+import { getServerMessages, normalizeLanguage } from '../i18n.js';
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -56,6 +56,7 @@ export function renderConsentPage({
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <meta name="color-scheme" content="light dark" />
+  <meta name="theme-color" content="#1c1a19" />
   <script>
     (function () {
       var stored = null;
@@ -66,25 +67,28 @@ export function renderConsentPage({
       if (content === 'light' || content === 'dark') {
         document.documentElement.dataset.theme = content;
       }
+      var isDark = content === 'dark' || (content === 'light dark' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      var tcMeta = document.querySelector('meta[name="theme-color"]');
+      if (tcMeta) tcMeta.setAttribute('content', isDark ? '#1c1a19' : '#f3f3f3');
     })();
   </script>
   <title>${escapeHtml(msg.title)}</title>
   <style>
     :root {
       color-scheme: light dark;
-      --bg: light-dark(#f3f3f3, #202020);
-      --card: light-dark(#fbfbfb, #2b2b2b);
+      --bg: light-dark(#f3f3f3, #1c1a19);
+      --card: light-dark(#fbfbfb, #252321);
       --control: light-dark(rgba(255,255,255,0.7), rgba(255,255,255,0.061));
       --control-hover: light-dark(#f9f9f9, rgba(255,255,255,0.084));
       --stroke-card: light-dark(rgba(0,0,0,0.0578), rgba(0,0,0,0.2));
       --stroke-control: light-dark(rgba(0,0,0,0.0578), rgba(255,255,255,0.093));
       --stroke-bottom: light-dark(rgba(0,0,0,0.1622), rgba(255,255,255,0.093));
-      --fg: light-dark(#1b1b1b, #ffffff);
-      --fg-2: light-dark(#616161, rgba(255,255,255,0.786));
-      --fg-3: light-dark(#8a8a8a, rgba(255,255,255,0.544));
-      --accent: light-dark(#005fb8, #60cdff);
-      --accent-hover: light-dark(#196ebf, #52bfe8);
-      --on-accent: light-dark(#ffffff, #000000);
+      --fg: light-dark(#1b1b1b, #edeae6);
+      --fg-2: light-dark(#616161, #a8a29c);
+      --fg-3: light-dark(#8a8a8a, #99938d);
+      --accent: light-dark(#005fb8, #c98a62);
+      --accent-hover: light-dark(#196ebf, #d69a74);
+      --on-accent: light-dark(#ffffff, #1c1a19);
       --ok: light-dark(#0f7b0f, #6ccb5f);
       --err-bg: light-dark(#fde7e9, #442726);
       --err-fg: light-dark(#c42b1c, #ff99a4);
@@ -114,8 +118,7 @@ export function renderConsentPage({
       width: 100%;
       max-width: 480px;
       background: var(--card);
-      border: 1px solid var(--stroke-card);
-      border-radius: 8px;
+      border-radius: 6px;
       padding: 24px;
     }
     .top-bar {
@@ -124,7 +127,6 @@ export function renderConsentPage({
       justify-content: space-between;
       gap: 12px;
       padding-bottom: 14px;
-      border-bottom: 1px solid var(--stroke-card);
       margin-bottom: 14px;
     }
     .head {
@@ -150,8 +152,7 @@ export function renderConsentPage({
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      border-radius: 4px;
-      border: 1px solid var(--stroke-control);
+      border-radius: 6px;
       background: var(--control);
       color: var(--fg-2);
       font-size: 12px;
@@ -161,9 +162,8 @@ export function renderConsentPage({
     .icon-btn:hover, .seg a:hover { color: var(--fg); background: var(--control-hover); }
     .seg {
       display: inline-flex;
-      border-radius: 4px;
+      border-radius: 6px;
       overflow: hidden;
-      border: 1px solid var(--stroke-control);
     }
     .seg a { border: 0; border-radius: 0; }
     .seg a.active { color: var(--fg); font-weight: 600; background: var(--bg); }
@@ -180,8 +180,7 @@ export function renderConsentPage({
     p strong { color: var(--fg); }
     .box {
       background: var(--bg);
-      border: 1px solid var(--stroke-card);
-      border-radius: 4px;
+      border-radius: 6px;
       padding: 12px 14px;
       margin: 12px 0 14px;
       font-size: 13px;
@@ -215,9 +214,8 @@ export function renderConsentPage({
       width: 100%;
       height: 32px;
       padding: 0 10px;
-      border-radius: 4px;
+      border-radius: 6px;
       border: 1px solid var(--stroke-control);
-      border-bottom: 1px solid var(--fg-3);
       background: var(--control);
       color: var(--fg);
       font-family: "Cascadia Mono", "Cascadia Code", Consolas, monospace;
@@ -226,13 +224,12 @@ export function renderConsentPage({
     input[type=password]:focus {
       outline: none;
       background: var(--card);
-      border-bottom: 2px solid var(--accent);
+      border-color: var(--accent);
     }
     .err {
       background: var(--err-bg);
-      border: 1px solid var(--stroke-card);
       color: var(--err-fg);
-      border-radius: 4px;
+      border-radius: 6px;
       padding: 9px 12px;
       font-size: 13px;
       margin: 10px 0;
@@ -242,7 +239,7 @@ export function renderConsentPage({
       min-width: 112px;
       height: 32px;
       padding: 0 14px;
-      border-radius: 4px;
+      border-radius: 6px;
       font-size: 14px;
       font-family: inherit;
       cursor: pointer;
@@ -257,8 +254,6 @@ export function renderConsentPage({
     .deny {
       background: var(--control);
       color: var(--fg);
-      border: 1px solid var(--stroke-control);
-      border-bottom-color: var(--stroke-bottom);
     }
     .deny:hover { background: var(--control-hover); }
   </style>
@@ -329,6 +324,7 @@ export function renderConsentPage({
           var resolvedDark = cur === 'dark' || (cur === 'system' && sysDark);
           var target = resolvedDark ? 'light' : 'dark';
           var csMeta = document.querySelector('meta[name="color-scheme"]');
+          var tcMeta = document.querySelector('meta[name="theme-color"]');
           if ((target === 'dark') === sysDark) {
             try { localStorage.removeItem('color-scheme'); } catch (e) {}
             if (csMeta) csMeta.setAttribute('content', 'light dark');
@@ -340,6 +336,7 @@ export function renderConsentPage({
             document.documentElement.dataset.theme = target;
             syncLabel(target);
           }
+          if (tcMeta) tcMeta.setAttribute('content', target === 'dark' ? '#1c1a19' : '#f3f3f3');
         });
       }
     })();
