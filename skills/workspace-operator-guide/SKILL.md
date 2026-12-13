@@ -20,8 +20,9 @@ Use this guide whenever working through `PC-Operator-MCP` on Windows 11.
 
 ## 2. Opt-in Cross-Model Handoff (`handoff_*`)
 - **Strict Pull-Only Rule:** Never invoke `handoff_resume`, `handoff_list`, or `handoff_save` proactively in normal chats.
-- Call `handoff_resume(...)` **only** when the user explicitly asks to continue work from another chat/model or pastes a handoff prompt. If it returns `needsSelection: true`, ask the user which project to resume instead of guessing.
-- Call `handoff_save(...)` **only** when the user explicitly asks to create a checkpoint before switching models.
+- Call `handoff_resume(...)` **only** when the user explicitly asks to continue work from another chat/model or pastes a handoff prompt. It returns the checkpoint, live trail, running processes, and Git snapshot (`branch`, `head`, `recentCommits`, `diffStat`, including nested repos referenced in `relevantFiles`). If it returns `needsSelection: true`, ask the user which project to resume instead of guessing.
+- Call `handoff_save(...)` **only** when the user explicitly asks to create a checkpoint before switching models. Populate `title`, `summary`, `currentGoal`, `completedSteps`, `pendingTasks`, `relevantFiles`, and `notes` (including constraints / what NOT to touch).
+- **Mandatory Ready-to-Paste Prompt After `handoff_save`:** Never reply with only the bare `hoff_...` ID. Always give the user a copy-pasteable prompt block (using the `suggestedPrompt` returned by `handoff_save`, or including `handoff_resume({ id })`, exact workspace path, concrete next goal, and key files) so the next model/runtime starts fully aligned in one message.
 
 ## 3. Persistent Daemons & Interactive Consoles (`process_*`)
 - Requires enabling **Full Control Mode** in the local `/admin` panel (with optional TTL auto-shutoff).

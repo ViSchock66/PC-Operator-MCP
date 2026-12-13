@@ -729,7 +729,7 @@ export function createWorkspaceMcpServer(harness, options = {}) {
       'handoff_save',
       {
         title: 'Guardar Handoff entre Modelos',
-        description: 'SOLO bajo petición explícita del usuario: guarda un checkpoint de relevo (resumen, objetivo, completado, pendiente y archivos clave) para que otro chat/modelo retome después.',
+        description: 'SOLO bajo petición explícita del usuario: guarda un checkpoint de relevo (resumen, objetivo, completado, pendiente y archivos clave) para que otro chat/modelo retome después. Devuelve suggestedPrompt listo para copiar y pegar: muéstralo siempre al usuario en un bloque copiable (ID, workspace, objetivo y archivos clave), nunca solo el ID suelto.',
         inputSchema: {
           title: z.string().optional().describe('Título corto de la tarea actual.'),
           summary: z.string().optional().describe('Resumen claro del contexto actual y decisiones tomadas.'),
@@ -755,7 +755,7 @@ export function createWorkspaceMcpServer(harness, options = {}) {
       'handoff_resume',
       {
         title: 'Retomar Handoff / Sesión Anterior',
-        description: 'SOLO bajo petición explícita del usuario: recupera un checkpoint o rastro automático de otro chat/modelo (archivos modificados, git diff stat, comandos y procesos vivos) y alinea el workspace. Si hay varios proyectos ambiguos devuelve needsSelection=true sin cambiar el workspace.',
+        description: 'SOLO bajo petición explícita del usuario: recupera un checkpoint o rastro automático de otro chat/modelo (archivos modificados, snapshot Git con branch/HEAD/commits/diffStat incluso en repos anidados, comandos y procesos vivos) y alinea el workspace. Si hay varios proyectos ambiguos devuelve needsSelection=true sin cambiar el workspace.',
         inputSchema: {
           id: z.string().optional().describe('ID específico de checkpoint (ej. hoff_a1b2c3d4).'),
           trailKey: z.string().optional().describe('Clave específica de rastro (obtenida desde handoff_list o del prompt de /admin).'),

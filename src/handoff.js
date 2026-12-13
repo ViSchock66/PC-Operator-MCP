@@ -193,23 +193,74 @@ function summarizeToolArgs(toolName, args = {}) {
   }
 }
 
-async function readGitSnapshot(workspacePath) {
-  if (!workspacePath || !fs.existsSync(path.join(workspacePath, '.git'))) {
+function findGitRepoRoot(workspacePath, candidateFiles = []) {
+  if (!workspacePath) return null;
+  const resolvedWs = path.resolve(workspacePath);
+  if (fs.existsSync(path.join(resolvedWs, '.git'))) return resolvedWs;
+  const directSrc = path.join(resolvedWs, 'src');
+  if (fs.existsSync(path.join(directSrc, '.git'))) return directSrc;
+
+  const wsNorm = normalizeWorkspaceKey(resolvedWs);
+  const visited = new Set();
+  for (const rawFile of Array.isArray(candidateFiles) ? candidateFiles : []) {
+    const clean = String(rawFile || '').trim();
+    if (!clean) continue;
+    const candidateAbs = path.isAbsolute(clean) ? path.resolve(clean) : path.resolve(resolvedWs, clean);
+    let dir = candidateAbs;
+    try {
+      if (fs.existsSync(candidateAbs) && fs.statSync(candidateAbs).isDirectory()) {
+        dir = candidateAbs;
+      } else {
+        dir = path.dirname(candidateAbs);
+      }
+    } catch {
+      dir = path.dirname(candidateAbs);
+    }
+
+    for (let depth = 0; depth < 8; depth += 1) {
+      const dirNorm = normalizeWorkspaceKey(dir);
+      if (!dirNorm || (dirNorm !== wsNorm && !dirNorm.startsWith(wsNorm + path.sep))) {
+        break;
+      }
+      if (!visited.has(dirNorm)) {
+        visited.add(dirNorm);
+        if (fs.existsSync(path.join(dir, '.git'))) return dir;
+        const nestedSrc = path.join(dir, 'src');
+        if (fs.existsSync(path.join(nestedSrc, '.git'))) return nestedSrc;
+      }
+      const parent = path.dirname(dir);
+      if (!parent || parent === dir) break;
+      dir = parent;
+    }
+  }
+  return null;
+}
+
+async function readGitSnapshot(workspacePath, candidateFiles = []) {
+  const repoRoot = findGitRepoRoot(workspacePath, candidateFiles);
+  if (!repoRoot) {
     return null;
   }
   try {
-    const [branchOut, statusOut, diffStatOut] = await Promise.all([
-      execFileAsync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: workspacePath, timeout: 3000 }),
-      execFileAsync('git', ['status', '--short'], { cwd: workspacePath, timeout: 3000 }),
-      execFileAsync('git', ['diff', '--stat'], { cwd: workspacePath, timeout: 3000 }).catch(() => ({ stdout: '' }))
+    const [branchOut, headOut, statusOut, diffStatOut, logOut] = await Promise.all([
+      execFileAsync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: repoRoot, timeout: 3000 }),
+      execFileAsync('git', ['rev-parse', '--short', 'HEAD'], { cwd: repoRoot, timeout: 3000 }).catch(() => ({ stdout: '' })),
+      execFileAsync('git', ['status', '--short'], { cwd: repoRoot, timeout: 3000 }),
+      execFileAsync('git', ['diff', '--stat'], { cwd: repoRoot, timeout: 3000 }).catch(() => ({ stdout: '' })),
+      execFileAsync('git', ['log', '--oneline', '-5'], { cwd: repoRoot, timeout: 3000 }).catch(() => ({ stdout: '' }))
     ]);
     const statusLines = statusOut.stdout.trim() ? statusOut.stdout.trim().split(/\r?\n/) : [];
     const diffStatLines = diffStatOut.stdout.trim() ? diffStatOut.stdout.trim().split(/\r?\n/) : [];
+    const recentCommits = logOut.stdout.trim() ? logOut.stdout.trim().split(/\r?\n/) : [];
+    const relRepo = workspacePath ? path.relative(path.resolve(workspacePath), repoRoot) : '';
     return {
+      repoPath: relRepo || '.',
       branch: branchOut.stdout.trim(),
+      head: headOut.stdout.trim(),
       dirtyCount: statusLines.length,
       statusPreview: statusLines.slice(0, 25),
-      diffStat: diffStatLines.slice(0, 20)
+      diffStat: diffStatLines.slice(0, 20),
+      recentCommits: recentCommits.slice(0, 5)
     };
   } catch {
     return null;
@@ -522,7 +573,11 @@ export class HandoffManager {
     this.state.checkpoints = [checkpoint, ...(this.state.checkpoints || [])].slice(0, MAX_CHECKPOINTS);
     this.#save();
     this.logger?.('info', 'handoff', `Checkpoint guardado: ${checkpoint.id} (${checkpoint.fromClientLabel} · ${wsName || '?'}) -> ${checkpoint.title}`);
-    return checkpoint;
+    return {
+      ...checkpoint,
+      suggestedPrompt: this.buildResumePrompt({ id: checkpoint.id }),
+      deliveryHint: 'Entrega suggestedPrompt al usuario en un bloque listo para copiar y pegar al otro modelo/runtime (no entregues solo el ID).'
+    };
   }
 
   listHandoffs({ includeResumed = true, workspace = '' } = {}) {
@@ -791,7 +846,11 @@ export class HandoffManager {
     }
 
     const effectiveWorkspace = targetWorkspace || harness?.getActiveRoot?.() || '';
-    const git = await readGitSnapshot(effectiveWorkspace);
+    const gitCandidateFiles = [
+      ...(checkpoint?.relevantFiles || []),
+      ...(sourceTrail?.modifiedFiles || []).map((f) => f.path)
+    ];
+    const git = await readGitSnapshot(effectiveWorkspace, gitCandidateFiles);
     const runningProcesses = this.#getRunningProcessesSummary(effectiveWorkspace);
 
     const liveAutoTrail = sourceTrail
@@ -930,6 +989,7 @@ export class HandoffManager {
         ? `- Llama primero a \`handoff_resume({ id: "${cp.id}" })\`.`
         : `- Llama primero a \`handoff_resume({ trailKey: "${trail.trailKey}" })\`.`
     ];
+    if (ws) lines.push(`- Workspace: \`${ws}\``);
     if (cp?.title) lines.push(`- Tarea: ${cp.title}`);
     if (cp?.currentGoal) lines.push(`- Objetivo: ${cp.currentGoal}`);
     if (cp?.summary) lines.push(`- Resumen: ${cp.summary}`);

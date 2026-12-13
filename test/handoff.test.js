@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import test from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -201,4 +202,68 @@ test('Handoff 100% opt-in: cero contaminación en workspace_info, aislamiento po
   });
   assert.equal(delRes.status, 200);
   assert.equal((await delRes.json()).removed, true);
+});
+
+test('handoff_save devuelve suggestedPrompt copiable y handoff_resume detecta repo Git anidado con HEAD y commits recientes', async (t) => {
+  const env = createTempEnv();
+  t.after(() => fs.rmSync(env.base, { recursive: true, force: true }));
+
+  // Nested project layout like Desktop/subproj/{docs,src/.git} (workspace root has NO .git)
+  const subDocs = path.join(env.ws1, 'subproj', 'docs');
+  const subSrc = path.join(env.ws1, 'subproj', 'src');
+  fs.mkdirSync(subDocs, { recursive: true });
+  fs.mkdirSync(subSrc, { recursive: true });
+  fs.writeFileSync(path.join(subDocs, 'plan.md'), '# Plan\n', 'utf8');
+  fs.writeFileSync(path.join(subSrc, 'main.txt'), 'v1\n', 'utf8');
+
+  const git = (args) => execFileSync('git', args, { cwd: subSrc, encoding: 'utf8' });
+  git(['init']);
+  git(['config', 'user.email', 'test@example.com']);
+  git(['config', 'user.name', 'Test User']);
+  git(['add', 'main.txt']);
+  git(['commit', '-m', 'feat: initial commit']);
+  fs.writeFileSync(path.join(subSrc, 'main.txt'), 'v2\n', 'utf8');
+  git(['add', 'main.txt']);
+  git(['commit', '-m', 'feat: second commit']);
+  fs.writeFileSync(path.join(subSrc, 'main.txt'), 'v3-dirty\n', 'utf8');
+
+  const cm = new ConfigManager({
+    dataDir: env.dataDir,
+    defaultWorkspace: env.ws1,
+    port: 0,
+    operatorEnabled: false
+  });
+  const key = cm.createApiKey('Antigravity');
+  const srv = await createMcpAppServer({ configManager: cm, port: 0 });
+  t.after(async () => srv.close().catch(() => {}));
+  const baseUrl = `http://127.0.0.1:${srv.port}`;
+
+  const client = await connectWithApiKey(baseUrl, key.token, 'antigravity');
+  t.after(async () => client.client.close().catch(() => {}));
+
+  const saved = await client.callJson('handoff_save', {
+    title: 'Auditoria subproj',
+    summary: 'Se consolidaron los cambios.',
+    currentGoal: 'Validar compilacion final',
+    pendingTasks: ['Correr test de regresion'],
+    relevantFiles: ['subproj/docs/plan.md']
+  });
+
+  assert.ok(saved.id.startsWith('hoff_'));
+  assert.equal(typeof saved.suggestedPrompt, 'string');
+  assert.match(saved.suggestedPrompt, new RegExp(`handoff_resume\\(\\{ id: "${saved.id}" \\}\\)`));
+  assert.ok(saved.suggestedPrompt.includes(fs.realpathSync(env.ws1)), 'suggestedPrompt debe incluir ruta del workspace');
+  assert.match(saved.suggestedPrompt, /Validar compilacion final/);
+  assert.match(saved.suggestedPrompt, /subproj\/docs\/plan\.md/);
+  assert.equal(typeof saved.deliveryHint, 'string');
+
+  const resumed = await client.callJson('handoff_resume', { id: saved.id });
+  assert.equal(resumed.found, true);
+  assert.ok(resumed.git, 'Debe detectar el repo Git anidado en subproj/src');
+  assert.equal(resumed.git.repoPath.replace(/\\/g, '/'), 'subproj/src');
+  assert.ok(resumed.git.branch.length > 0);
+  assert.ok(resumed.git.head.length >= 7);
+  assert.ok(resumed.git.dirtyCount >= 1);
+  assert.equal(resumed.git.recentCommits.length, 2);
+  assert.match(resumed.git.recentCommits[0], /second commit/);
 });
