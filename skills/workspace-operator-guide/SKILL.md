@@ -14,8 +14,8 @@ Use this guide whenever working through `PC-Operator-MCP` on Windows 11.
   - Reads code/text paginated by line range (`startLine`, `endLine`).
   - Returns **inline images** (`png`, `jpg`, `webp`, `gif`), **Office documents** (`docx`, `xlsx`, `pptx`), and **PDFs**.
   - To visually inspect PDF layout, margins, or typography, call `read_file({ path, renderPages: true, pages: "1-2" })`. This renders pages directly in Windows without opening a browser.
-- **Batch Reading (`read_files`):** Read up to 10 text, PDF, or Office files in a single round-trip.
-- **Editing & Shell:** Use `edit_file` (after `read_file`) for targeted patches, `write_file` for full writes, `git_harness` for Git inspection, and `run_command` for hidden PowerShell execution (starts in `activeWorkspace`, but runs with the current Windows user's full permissions and can access paths outside the workspace; `protectSensitiveFiles` only covers file tools).
+- **Fast Navigation & Batch Reading (`file_outline`, `read_files`):** Use `file_outline` to inspect functions/classes/headings with line numbers before reading large files, and `read_files` (supporting `items: [{ path, startLine, endLine }]` or `"path:start-end"`) to fetch up to 10 files/ranges in a single round-trip.
+- **Tool Selection, Editing & Shell:** Choose whichever tool is fastest and cleanest for the task: `apply_edits` for atomic multi-hunk/multi-file edits (with optional `verifyCommand` in the same turn), `edit_file` for a single patch, `write_file` for full writes, `git_harness` for Git inspection, or `run_command` for hidden PowerShell scripts/builds/tests (starts in `activeWorkspace`, runs with the current Windows user's full permissions; `protectSensitiveFiles` only covers file tools).
 - **Parallel Isolated Sessions:** Each connected model/client maintains its own `activeWorkspace` override (`select_workspace` only affects the calling session).
 
 ## 2. Opt-in Cross-Model Handoff (`handoff_*`)

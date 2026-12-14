@@ -102,11 +102,23 @@ function summarizeToolArgs(toolName, args = {}) {
           ? `read_file(${safe.path || '?'}, renderPages=true${safe.pages ? `, pages=${safe.pages}` : ''})`
           : `read_file(${safe.path || '?'}${safe.startLine ? `:${safe.startLine}-${safe.endLine || ''}` : ''})`
       };
-    case 'read_files': {
-      const paths = Array.isArray(safe.paths) ? safe.paths : [];
+    case 'file_outline': {
+      const fromSingle = safe.path ? [String(safe.path)] : [];
+      const fromMany = Array.isArray(safe.paths) ? safe.paths.map((p) => String(p)) : [];
+      const paths = [...fromSingle, ...fromMany].filter(Boolean);
       return {
         target: paths.join(', '),
-        fileOps: paths.map((p) => ({ path: String(p), op: 'read' })),
+        fileOps: paths.map((p) => ({ path: p, op: 'read' })),
+        summary: `file_outline(${paths.slice(0, 4).join(', ')}${paths.length > 4 ? '…' : ''})`
+      };
+    }
+    case 'read_files': {
+      const fromPaths = Array.isArray(safe.paths) ? safe.paths.map((p) => (typeof p === 'string' ? p : String(p?.path || ''))) : [];
+      const fromItems = Array.isArray(safe.items) ? safe.items.map((it) => String(it?.path || '')) : [];
+      const paths = [...fromItems, ...fromPaths].filter(Boolean);
+      return {
+        target: paths.join(', '),
+        fileOps: paths.map((p) => ({ path: p, op: 'read' })),
         summary: `read_files(${paths.length} archivos: ${paths.slice(0, 4).join(', ')}${paths.length > 4 ? '…' : ''})`
       };
     }
@@ -122,6 +134,15 @@ function summarizeToolArgs(toolName, args = {}) {
         fileOp: 'edit',
         summary: `edit_file(${safe.path || '?'}${safe.replaceAll ? ', replaceAll' : ''})`
       };
+    case 'apply_edits': {
+      const edits = Array.isArray(safe.edits) ? safe.edits : [];
+      const uniquePaths = [...new Set(edits.map((e) => String(e?.path || '')).filter(Boolean))];
+      return {
+        target: uniquePaths.join(', '),
+        fileOps: uniquePaths.map((p) => ({ path: p, op: 'edit' })),
+        summary: `apply_edits(${edits.length} cambios en ${uniquePaths.length} archivo(s)${safe.verifyCommand ? ' + verify' : ''})`
+      };
+    }
     case 'move_path':
       return {
         target: `${safe.source || '?'} -> ${safe.destination || '?'}`,

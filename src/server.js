@@ -203,7 +203,7 @@ export async function createMcpAppServer(options = {}) {
       ? (handoffManager ? 3 : 0) +
         (taskQueue ? 5 : 0) +
         (subagentRunner ? 3 : 0)
-      : 15 +
+      : 17 +
         (handoffManager ? 3 : 0) +
         (processManager ? 5 : 0) +
         (taskQueue ? 5 : 0) +

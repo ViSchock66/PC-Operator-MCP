@@ -189,15 +189,40 @@ function buildOpenAiTools({ harness, operatorBridge, operatorTools, toolset, all
   );
 
   addTool(
+    'file_outline',
+    'Devuelve clases, funciones, métodos o encabezados con sus líneas (1 a 10 archivos) para localizar bloques rápidamente.',
+    {
+      type: 'object',
+      properties: {
+        path: { type: 'string' },
+        paths: { type: 'array', items: { type: 'string' } },
+        maxSymbols: { type: 'integer' }
+      }
+    },
+    (args) => harness.fileOutline(args)
+  );
+
+  addTool(
     'read_files',
-    'Lee múltiples archivos de texto en lote (máximo 10).',
+    'Lee múltiples archivos de texto en lote (máximo 10, con rangos opcionales startLine/endLine o "ruta:inicio-fin").',
     {
       type: 'object',
       properties: {
         paths: { type: 'array', items: { type: 'string' } },
+        items: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              path: { type: 'string' },
+              startLine: { type: 'integer' },
+              endLine: { type: 'integer' }
+            },
+            required: ['path']
+          }
+        },
         maxLinesPerFile: { type: 'integer' }
-      },
-      required: ['paths']
+      }
     },
     (args) => harness.readFiles(args)
   );
@@ -234,7 +259,7 @@ function buildOpenAiTools({ harness, operatorBridge, operatorTools, toolset, all
 
     addTool(
       'edit_file',
-      'Reemplaza un bloque exacto en un archivo existente.',
+      'Reemplaza un bloque exacto en un archivo existente (para 2+ cambios usa apply_edits).',
       {
         type: 'object',
         properties: {
@@ -246,6 +271,34 @@ function buildOpenAiTools({ harness, operatorBridge, operatorTools, toolset, all
         required: ['path', 'target', 'replacement']
       },
       (args) => harness.editFile(args)
+    );
+
+    addTool(
+      'apply_edits',
+      'Aplica múltiples reemplazos exactos en uno o varios archivos de forma atómica en una sola llamada, con verifyCommand opcional.',
+      {
+        type: 'object',
+        properties: {
+          edits: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                path: { type: 'string' },
+                target: { type: 'string' },
+                replacement: { type: 'string' },
+                replaceAll: { type: 'boolean' }
+              },
+              required: ['path', 'target', 'replacement']
+            }
+          },
+          verifyCommand: { type: 'string' },
+          verifyCwd: { type: 'string' },
+          verifyTimeoutMs: { type: 'integer' }
+        },
+        required: ['edits']
+      },
+      (args) => harness.applyEdits(args)
     );
 
     addTool(
@@ -893,7 +946,7 @@ export class SubagentRunner {
         `Identidad de agente: ${provider.name} (id=${provider.id})${provider.role ? ` — ${provider.role}` : ''}`,
         `Workspace activo: ${activeRoot}`,
         `Perfil de herramientas: ${effectiveToolset}`,
-        'Reglas generales: lee antes de editar, haz cambios mínimos y precisos, verifica tu trabajo si corresponde y entrega un resumen conciso de lo realizado.',
+        'Reglas generales: elige la herramienta más directa según la tarea (usa file_outline/read_files por rangos para explorar rápido, apply_edits con verifyCommand para múltiples cambios en una sola ronda, o run_command para scripts/tests), haz cambios mínimos y precisos, y entrega un resumen conciso.',
         'Disciplina de herramientas: solo usa herramientas de archivos del workspace (`workspace_info`, `list_dir`, `read_file`, etc.) si la tarea pide trabajar sobre archivos locales; si es una tarea web o autocontenida en memoria, ve directo al objetivo sin explorar el workspace.',
         effectiveToolset === 'code_with_operator'
           ? 'Regla Operator web: para investigación web pública sin login usa SIEMPRE `engine: "playwright"` en `operator_chrome_open` y cierra tus pestañas con `operator_chrome_close_tab` al terminar.'
@@ -987,6 +1040,10 @@ export class SubagentRunner {
             activeRunEntry.lastTool = fnName;
             if (['write_file', 'edit_file', 'delete_path'].includes(fnName) && parsedArgs.path) {
               filesModifiedSet.add(String(parsedArgs.path));
+            } else if (fnName === 'apply_edits' && Array.isArray(parsedArgs.edits)) {
+              for (const ed of parsedArgs.edits) {
+                if (ed?.path) filesModifiedSet.add(String(ed.path));
+              }
             } else if (fnName === 'move_path' && parsedArgs.destination) {
               filesModifiedSet.add(String(parsedArgs.destination));
             }

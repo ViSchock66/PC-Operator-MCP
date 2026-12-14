@@ -247,8 +247,8 @@ export function buildMcpServerInstructions({
     '- Empieza con `workspace_info` (o `list_dir` / `find_files`) para conocer la ruta absoluta `activeWorkspace`, permisos y estado Git.',
     '- **Rutas:** todas las tools del workspace usan rutas **relativas** a `activeWorkspace`. Si una tool `operator_*` necesita una ruta local (ej. `upload_file` o `screenshot.path`), arma la ruta absoluta usando `activeWorkspace`.',
     '- **Lectura inteligente:** `read_file` lee directamente código/texto (500 líneas por defecto), **imágenes inline** (PNG/JPG/WEBP/GIF), **DOCX/XLSX/PPTX** y **PDFs**. Para revisar visualmente márgenes, diseño o espaciado de un PDF usa `read_file({ path, renderPages: true, pages: "1-2" })`: renderiza en Windows sin abrir Chrome ni ventanas.',
-    '- **Lectura por lotes:** usa `read_files` para leer hasta 10 archivos (texto/PDF/DOCX) en UNA sola llamada y evitar rondas innecesarias.',
-    '- **Edición y consola:** usa `edit_file` (tras `read_file`) para parches exactos y `write_file` para crear/sobrescribir (las tools de archivos están acotadas al workspace y respetan `protectSensitiveFiles`). `run_command` ejecuta PowerShell oculto con los permisos completos del usuario actual de Windows: arranca en `activeWorkspace`, pero puede salir del workspace y no está limitado por `protectSensitiveFiles`.',
+    '- **Lectura por lotes y mapa rápido:** usa `file_outline` para ver funciones/clases/encabezados con sus números de línea antes de leer archivos grandes, y `read_files` (acepta `items: [{ path, startLine, endLine }]` o `"ruta:inicio-fin"`) para traer hasta 10 fragmentos/archivos en UNA sola llamada.',
+    '- **Edición y consola:** elige libremente la herramienta más directa para cada tarea: `apply_edits` para 2+ cambios o varios archivos de forma atómica (con `verifyCommand` opcional en el mismo turno), `edit_file` para un parche puntual, `write_file` para crear/sobrescribir, o `run_command` (PowerShell oculto con permisos completos del usuario actual; arranca en `activeWorkspace`, puede salir del workspace y `protectSensitiveFiles` solo cubre las tools de archivos) para scripts, builds, tests o procesamiento masivo.',
     '- **Skills integradas (`use_skill`):** este MCP incluye skills `SKILL.md` reutilizables (`chrome-operator`, `firefox-operator`, `desktop-operator`, `cv-workflow`, `windows-operator`, `workspace-operator-guide` y skills del workspace). Llama `use_skill()` sin argumentos para listarlas o `use_skill({ name })` para cargar sus instrucciones exactas.',
     '- **Sesiones paralelas aisladas:** tu sesión tiene su propio workspace activo (`select_workspace` solo cambia tu sesión sin interrumpir a otros modelos conectados en paralelo).'
   ];
@@ -591,12 +591,33 @@ export function createWorkspaceMcpServer(harness, options = {}) {
 
   registerSafeTool(
     server,
+    'file_outline',
+    {
+      title: 'Mapa de Símbolos de Archivo',
+      description: 'Devuelve el índice de clases, funciones, métodos o encabezados con sus números de línea (1 a 10 archivos) para ubicar qué rango leer sin cargar archivos enteros.',
+      inputSchema: {
+        path: z.string().optional().describe('Ruta relativa de un archivo.'),
+        paths: z.array(z.string()).min(1).max(10).optional().describe('Lista de 1 a 10 rutas relativas al workspace.'),
+        maxSymbols: z.number().int().min(10).max(300).optional().describe('Máximo de símbolos por archivo (defecto 80).')
+      },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
+    },
+    (args) => harness.fileOutline(args)
+  );
+
+  registerSafeTool(
+    server,
     'read_files',
     {
       title: 'Leer Múltiples Archivos en Lote',
-      description: 'Lee hasta 10 archivos (texto/código, PDF texto o DOCX/XLSX/PPTX) en UNA sola llamada para auditar o comparar documentos rápidamente reduciendo rondas de herramientas.',
+      description: 'Lee hasta 10 archivos (texto/código con rangos opcionales de líneas, PDF texto o DOCX/XLSX/PPTX) en UNA sola llamada para reducir rondas de herramientas.',
       inputSchema: {
-        paths: z.array(z.string()).min(1).max(10).describe('Lista de 1 a 10 rutas relativas al workspace.'),
+        paths: z.array(z.string()).min(1).max(10).optional().describe('Lista de 1 a 10 rutas relativas (acepta "archivo.js:10-80" para rango de líneas).'),
+        items: z.array(z.object({
+          path: z.string().describe('Ruta relativa al workspace.'),
+          startLine: z.number().int().min(1).optional().describe('Línea inicial 1-indexed.'),
+          endLine: z.number().int().min(1).optional().describe('Línea final inclusiva.')
+        })).min(1).max(10).optional().describe('Alternativa estructurada con rangos startLine/endLine por archivo.'),
         maxLinesPerFile: z.number().int().min(20).max(1000).optional().describe('Máximo de líneas por archivo de texto (defecto 250).'),
         maxTotalBytes: z.number().int().min(4096).max(262144).optional().describe('Presupuesto máximo total de bytes del lote.')
       },
@@ -627,7 +648,7 @@ export function createWorkspaceMcpServer(harness, options = {}) {
     'edit_file',
     {
       title: 'Editar Fragmento de Archivo',
-      description: 'Reemplaza un bloque exacto de texto en un archivo del workspace sin reescribir todo el archivo.',
+      description: 'Reemplaza un bloque exacto de texto en un archivo del workspace. Para 2+ cambios o varios archivos, prefiere apply_edits en una sola llamada.',
       inputSchema: {
         path: z.string().describe('Ruta relativa del archivo a editar.'),
         target: z.string().describe('Texto exacto existente a reemplazar (lee primero con read_file).'),
@@ -637,6 +658,28 @@ export function createWorkspaceMcpServer(harness, options = {}) {
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }
     },
     (args) => harness.editFile(args)
+  );
+
+  registerSafeTool(
+    server,
+    'apply_edits',
+    {
+      title: 'Aplicar Ediciones en Lote (Atómico)',
+      description: 'Aplica de 1 a 25 reemplazos exactos en uno o varios archivos en UNA sola llamada atómica (si falla alguno, no escribe nada) y opcionalmente ejecuta verifyCommand al terminar.',
+      inputSchema: {
+        edits: z.array(z.object({
+          path: z.string().describe('Ruta relativa del archivo a editar.'),
+          target: z.string().describe('Texto exacto existente a reemplazar.'),
+          replacement: z.string().describe('Nuevo texto de reemplazo.'),
+          replaceAll: z.boolean().optional().describe('Si es true, reemplaza todas las ocurrencias.')
+        })).min(1).max(25).describe('Lista ordenada de ediciones a validar y aplicar atómicamente.'),
+        verifyCommand: z.string().optional().describe('Comando PowerShell opcional a ejecutar tras escribir (ej. "npm test") para verificar en el mismo turno.'),
+        verifyCwd: z.string().optional().describe('Subcarpeta relativa para verifyCommand (por defecto ".").'),
+        verifyTimeoutMs: z.number().int().min(1000).max(120000).optional().describe('Timeout en ms para verifyCommand.')
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }
+    },
+    (args) => harness.applyEdits(args)
   );
 
   registerSafeTool(
@@ -678,7 +721,8 @@ export function createWorkspaceMcpServer(harness, options = {}) {
       inputSchema: {
         command: z.string().describe('Comando a ejecutar en el directorio del workspace.'),
         cwd: z.string().optional().describe('Subcarpeta relativa dentro del workspace (por defecto ".").'),
-        timeoutMs: z.number().int().min(1000).max(120000).optional().describe('Timeout en ms (1000 a 120000).')
+        timeoutMs: z.number().int().min(1000).max(120000).optional().describe('Timeout en ms (1000 a 120000).'),
+        maxOutputChars: z.number().int().min(2048).max(32768).optional().describe('Tope de caracteres por stream (defecto 16384; trunca conservando inicio y final).')
       },
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }
     },

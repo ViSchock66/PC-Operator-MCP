@@ -1045,11 +1045,195 @@ export class WorkspaceHarness {
     };
   }
 
-  async readFiles({ paths, maxLinesPerFile = 250, maxTotalBytes } = {}) {
-    if (!Array.isArray(paths) || paths.length === 0) {
-      throw new Error('Debes pasar un arreglo "paths" con entre 1 y 10 rutas relativas.');
+  #extractSymbolsFromLines(lines, ext, maxSymbols) {
+    const symbols = [];
+    let truncated = false;
+    const push = (line, kind, name) => {
+      if (symbols.length >= maxSymbols) {
+        truncated = true;
+        return false;
+      }
+      symbols.push({ line, kind, name: String(name).trim() });
+      return true;
+    };
+
+    const jsExts = new Set(['.js', '.mjs', '.cjs', '.jsx', '.ts', '.tsx']);
+    const pyExts = new Set(['.py']);
+    const cExts = new Set(['.c', '.cc', '.cpp', '.cxx', '.h', '.hpp', '.hh', '.cs', '.java', '.hlsl', '.glsl']);
+    const psExts = new Set(['.ps1', '.psm1']);
+    const mdExts = new Set(['.md', '.mdx']);
+    const goExts = new Set(['.go']);
+    const rsExts = new Set(['.rs']);
+
+    const jsSkip = new Set(['if', 'for', 'while', 'switch', 'catch', 'return', 'else', 'try', 'finally', 'do', 'new', 'throw', 'typeof', 'await']);
+
+    for (let i = 0; i < lines.length; i++) {
+      const lineNum = i + 1;
+      const rawLine = lines[i];
+      const trimmed = rawLine.trim();
+      if (!trimmed || trimmed.startsWith('//') || trimmed.startsWith('/*') || trimmed.startsWith('*')) continue;
+
+      if (mdExts.has(ext)) {
+        const m = /^(#{1,4})\s+(.+)$/.exec(trimmed);
+        if (m && !push(lineNum, 'h' + m[1].length, m[2])) break;
+        continue;
+      }
+
+      if (ext === '.json') {
+        const m = /^  "([^"]+)"\s*:/.exec(rawLine);
+        if (m && !push(lineNum, 'key', m[1])) break;
+        continue;
+      }
+
+      if (pyExts.has(ext)) {
+        const cls = /^class\s+([A-Za-z_][A-Za-z0-9_]*)/.exec(trimmed);
+        if (cls) { if (!push(lineNum, 'class', cls[1])) break; continue; }
+        const fn = /^(?:async\s+)?def\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(/.exec(trimmed);
+        if (fn) { if (!push(lineNum, rawLine.startsWith(' ') || rawLine.startsWith('\t') ? 'method' : 'function', fn[1])) break; continue; }
+        continue;
+      }
+
+      if (psExts.has(ext)) {
+        const fn = /^(?:function|filter)\s+([A-Za-z0-9_-]+)/i.exec(trimmed);
+        if (fn) { if (!push(lineNum, 'function', fn[1])) break; continue; }
+        const cls = /^class\s+([A-Za-z0-9_]+)/i.exec(trimmed);
+        if (cls) { if (!push(lineNum, 'class', cls[1])) break; continue; }
+        continue;
+      }
+
+      if (goExts.has(ext)) {
+        const fn = /^func\s+(?:\([^)]+\)\s*)?([A-Za-z_][A-Za-z0-9_]*)\s*\(/.exec(trimmed);
+        if (fn) { if (!push(lineNum, 'function', fn[1])) break; continue; }
+        const ty = /^type\s+([A-Za-z_][A-Za-z0-9_]*)\s+(struct|interface)\b/.exec(trimmed);
+        if (ty) { if (!push(lineNum, ty[2], ty[1])) break; continue; }
+        continue;
+      }
+
+      if (rsExts.has(ext)) {
+        const fn = /^(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+([A-Za-z_][A-Za-z0-9_]*)/.exec(trimmed);
+        if (fn) { if (!push(lineNum, 'fn', fn[1])) break; continue; }
+        const st = /^(?:pub(?:\([^)]*\))?\s+)?(struct|enum|trait|impl)\s+([A-Za-z_][A-Za-z0-9_<>: ]*)/.exec(trimmed);
+        if (st) { if (!push(lineNum, st[1], st[2].replace(/\s*\{.*$/, ''))) break; continue; }
+        continue;
+      }
+
+      if (cExts.has(ext)) {
+        const ty = /^(?:export\s+)?(?:public\s+|private\s+|protected\s+|internal\s+|static\s+|sealed\s+|abstract\s+|partial\s+|template\s*<[^>]+>\s*)*(class|struct|enum|interface|namespace)\s+([A-Za-z_][A-Za-z0-9_:]*)/.exec(trimmed);
+        if (ty) { if (!push(lineNum, ty[1], ty[2])) break; continue; }
+        const fn = /^(?:(?:static|inline|virtual|extern|constexpr|public|private|protected|internal|override|async|unsafe)\s+)*(?:[A-Za-z_][A-Za-z0-9_:<>*&\s]{0,60}?)\s+([A-Za-z_~][A-Za-z0-9_:~]*)\s*\([^;]*\)\s*(?:const\s*)?(?:noexcept\s*)?(?:override\s*)?\{?\s*$/.exec(trimmed);
+        if (fn && !jsSkip.has(fn[1]) && !trimmed.endsWith(';')) {
+          if (!push(lineNum, 'function', fn[1])) break;
+        }
+        continue;
+      }
+
+      if (jsExts.has(ext) || true) {
+        const cls = /^(?:export\s+(?:default\s+)?)?(?:abstract\s+)?(class|interface|type|enum)\s+([A-Za-z_$][A-Za-z0-9_$]*)/.exec(trimmed);
+        if (cls) { if (!push(lineNum, cls[1], cls[2])) break; continue; }
+
+        const fn = /^(?:export\s+(?:default\s+)?)?(?:async\s+)?function\s*\*?\s*([A-Za-z_$][A-Za-z0-9_$]*)\s*\(/.exec(trimmed);
+        if (fn) { if (!push(lineNum, 'function', fn[1])) break; continue; }
+
+        const arrow = /^(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z_$][A-Za-z0-9_$]*)\s*=>/.exec(trimmed);
+        if (arrow) { if (!push(lineNum, 'function', arrow[1])) break; continue; }
+
+        const method = /^(?:(?:public|private|protected|static|readonly|async|get|set)\s+)*(#?[A-Za-z_$][A-Za-z0-9_$]*)\s*\([^)]*\)\s*(?::\s*[^\{]+)?\{\s*$/.exec(trimmed);
+        if (method && !jsSkip.has(method[1]) && (rawLine.startsWith('  ') || rawLine.startsWith('\t'))) {
+          if (!push(lineNum, 'method', method[1])) break;
+          continue;
+        }
+      }
     }
-    const list = paths.slice(0, 10);
+
+    return { symbols, truncated };
+  }
+  fileOutline({ path: singlePath, paths, maxSymbols = 80 } = {}) {
+    const rawList = [];
+    if (typeof singlePath === 'string' && singlePath.trim()) rawList.push(singlePath.trim());
+    if (Array.isArray(paths)) {
+      for (const p of paths) {
+        if (typeof p === 'string' && p.trim()) rawList.push(p.trim());
+      }
+    }
+    if (rawList.length === 0) {
+      throw new Error('Debes indicar "path" o "paths" (1 a 10 archivos relativos).');
+    }
+
+    const list = rawList.slice(0, 10);
+    const limit = Math.max(10, Math.min(Number(maxSymbols) || 80, 300));
+    const files = [];
+
+    for (const reqPath of list) {
+      try {
+        const { fullPath, relPath } = this.resolveSafePath(reqPath, { mustExist: true });
+        const relPosix = relPath.replace(/\\/g, '/');
+        const stat = fs.statSync(fullPath);
+        if (!stat.isFile()) {
+          files.push({ path: relPosix, ok: false, error: 'La ruta no es un archivo.' });
+          continue;
+        }
+        const buf = fs.readFileSync(fullPath);
+        if (isLikelyBinary(buf)) {
+          files.push({ path: relPosix, ok: false, error: 'Archivo binario no soportado para outline.' });
+          continue;
+        }
+        const lines = buf.toString('utf8').split(/\r?\n/);
+        const ext = path.extname(fullPath).toLowerCase();
+        const { symbols, truncated } = this.#extractSymbolsFromLines(lines, ext, limit);
+        files.push({
+          path: relPosix,
+          ok: true,
+          totalLines: lines.length,
+          symbolCount: symbols.length,
+          truncated,
+          symbols
+        });
+      } catch (err) {
+        files.push({
+          path: reqPath,
+          ok: false,
+          error: err instanceof Error ? err.message : String(err)
+        });
+      }
+    }
+
+    return {
+      processed: list.length,
+      cappedAt10: rawList.length > 10,
+      files
+    };
+  }
+
+  async readFiles({ paths, items, maxLinesPerFile = 250, maxTotalBytes } = {}) {
+    const rawEntries = [];
+    if (Array.isArray(items) && items.length > 0) {
+      for (const it of items) {
+        if (it && typeof it === 'object' && it.path) {
+          rawEntries.push({
+            path: String(it.path),
+            startLine: it.startLine !== undefined ? Number(it.startLine) : undefined,
+            endLine: it.endLine !== undefined ? Number(it.endLine) : undefined
+          });
+        }
+      }
+    }
+    if (Array.isArray(paths) && paths.length > 0) {
+      for (const p of paths) {
+        if (typeof p === 'string' && p.trim()) {
+          rawEntries.push({ path: p.trim() });
+        } else if (p && typeof p === 'object' && p.path) {
+          rawEntries.push({
+            path: String(p.path),
+            startLine: p.startLine !== undefined ? Number(p.startLine) : undefined,
+            endLine: p.endLine !== undefined ? Number(p.endLine) : undefined
+          });
+        }
+      }
+    }
+    if (rawEntries.length === 0) {
+      throw new Error('Debes pasar "paths" o "items" con entre 1 y 10 archivos relativos.');
+    }
+    const list = rawEntries.slice(0, 10);
     const maxLines = Math.max(20, Math.min(Number(maxLinesPerFile) || 250, 1000));
     const budget = Math.max(
       4096,
@@ -1060,11 +1244,15 @@ export class WorkspaceHarness {
     let budgetTruncated = false;
     const files = [];
 
-    for (const rawPath of list) {
+    for (const entry of list) {
+      let reqPath = String(entry.path);
+      let reqStart = entry.startLine;
+      let reqEnd = entry.endLine;
+
       if (usedBytes >= budget) {
         budgetTruncated = true;
         files.push({
-          path: String(rawPath),
+          path: reqPath,
           ok: false,
           error: 'Omitido por límite de bytes del lote; léelo en otra llamada.'
         });
@@ -1072,7 +1260,19 @@ export class WorkspaceHarness {
       }
 
       try {
-        const { fullPath, relPath } = this.resolveSafePath(String(rawPath), { mustExist: true });
+        if (reqStart === undefined && reqEnd === undefined) {
+          const rangeMatch = /^(.+):(\d+)(?:-(\d+))?$/.exec(reqPath);
+          if (rangeMatch) {
+            try {
+              this.resolveSafePath(reqPath, { mustExist: true });
+            } catch {
+              reqPath = rangeMatch[1];
+              reqStart = Number(rangeMatch[2]);
+              reqEnd = rangeMatch[3] ? Number(rangeMatch[3]) : undefined;
+            }
+          }
+        }
+        const { fullPath, relPath } = this.resolveSafePath(reqPath, { mustExist: true });
         const relPosix = relPath.replace(/\\/g, '/');
         const stat = fs.statSync(fullPath);
         if (!stat.isFile()) {
@@ -1135,11 +1335,15 @@ export class WorkspaceHarness {
         }
 
         const allLines = buf.toString('utf8').split(/\r?\n/);
-        const to = Math.min(allLines.length, maxLines);
+        const from = Math.max(1, Math.min(Number(reqStart) || 1, Math.max(1, allLines.length)));
+        const requestedEnd = reqEnd !== undefined && Number.isFinite(Number(reqEnd))
+          ? Math.max(from, Number(reqEnd))
+          : from + maxLines - 1;
+        const to = Math.min(allLines.length, Math.min(requestedEnd, from + maxLines - 1));
         const numbered = [];
         let fileBytes = 0;
-        let truncated = to < allLines.length;
-        for (let i = 1; i <= to; i++) {
+        let truncated = to < allLines.length || (reqEnd !== undefined && to < Math.min(allLines.length, Number(reqEnd)));
+        for (let i = from; i <= to; i++) {
           const lineStr = `${i}: ${allLines[i - 1]}`;
           if (fileBytes + lineStr.length + 1 > remaining && numbered.length > 0) {
             truncated = true;
@@ -1154,6 +1358,8 @@ export class WorkspaceHarness {
           path: relPosix,
           ok: true,
           type: 'text',
+          startLine: from,
+          endLine: numbered.length > 0 ? from + numbered.length - 1 : from,
           totalLines: allLines.length,
           linesRead: numbered.length,
           truncated,
@@ -1161,7 +1367,7 @@ export class WorkspaceHarness {
         });
       } catch (err) {
         files.push({
-          path: String(rawPath),
+          path: reqPath,
           ok: false,
           error: err instanceof Error ? err.message : String(err)
         });
@@ -1169,9 +1375,9 @@ export class WorkspaceHarness {
     }
 
     return {
-      requested: paths.length,
+      requested: rawEntries.length,
       processed: list.length,
-      cappedAt10: paths.length > 10,
+      cappedAt10: rawEntries.length > 10,
       budgetTruncated,
       files
     };
@@ -1258,6 +1464,114 @@ export class WorkspaceHarness {
     };
   }
 
+  async applyEdits({ edits, verifyCommand, verifyCwd = '.', verifyTimeoutMs } = {}) {
+    if (!this.getPermissions().allowWrite) {
+      throw new Error('La escritura está desactivada actualmente en el panel local (/admin).');
+    }
+    if (!Array.isArray(edits) || edits.length === 0) {
+      throw new Error('Debes pasar un arreglo "edits" con entre 1 y 25 ediciones.');
+    }
+    if (edits.length > 25) {
+      throw new Error('Máximo 25 ediciones por llamada de apply_edits.');
+    }
+
+    const staged = new Map();
+    const order = [];
+
+    const applySingle = (haystack, needle, repl, replaceAll, relPath, idx) => {
+      const parts = haystack.split(needle);
+      const count = parts.length - 1;
+      if (count === 0) return null;
+      if (count > 1 && !replaceAll) {
+        throw new Error(
+          `Edición #${idx + 1} falló en '${relPath}': el bloque target aparece ${count} veces. Incluye más contexto o pasa replaceAll: true. Ningún archivo fue modificado.`
+        );
+      }
+      return {
+        updated: replaceAll ? parts.join(repl) : `${parts[0]}${repl}${parts.slice(1).join(needle)}`,
+        replacements: replaceAll ? count : 1
+      };
+    };
+
+    for (let i = 0; i < edits.length; i++) {
+      const ed = edits[i];
+      if (!ed || typeof ed !== 'object') {
+        throw new Error(`Edición #${i + 1} inválida. Ningún archivo fue modificado.`);
+      }
+      const { path: filePath, target, replacement, replaceAll = false } = ed;
+      if (typeof target !== 'string' || target.length === 0) {
+        throw new Error(`Edición #${i + 1}: el parámetro target no puede estar vacío. Ningún archivo fue modificado.`);
+      }
+      if (typeof replacement !== 'string') {
+        throw new Error(`Edición #${i + 1}: el parámetro replacement debe ser texto. Ningún archivo fue modificado.`);
+      }
+
+      const { fullPath, relPath } = this.resolveSafePath(filePath, { mustExist: true, forWrite: true });
+      const relPosix = relPath.replace(/\\/g, '/');
+      let entry = staged.get(fullPath);
+      if (!entry) {
+        entry = {
+          fullPath,
+          relPath: relPosix,
+          content: fs.readFileSync(fullPath, 'utf8'),
+          replacements: 0
+        };
+        staged.set(fullPath, entry);
+        order.push(entry);
+      }
+
+      const current = entry.content;
+      let res = applySingle(current, target, replacement, Boolean(replaceAll), relPosix, i);
+      if (!res && current.includes('\r\n')) {
+        const normCurrent = current.replace(/\r\n/g, '\n');
+        const normTarget = target.replace(/\r\n/g, '\n');
+        const normRepl = replacement.replace(/\r\n/g, '\n');
+        const lfRes = applySingle(normCurrent, normTarget, normRepl, Boolean(replaceAll), relPosix, i);
+        if (lfRes) {
+          res = {
+            updated: lfRes.updated.replace(/\n/g, '\r\n'),
+            replacements: lfRes.replacements
+          };
+        }
+      }
+
+      if (!res) {
+        throw new Error(
+          `Edición #${i + 1} falló en '${relPosix}': no se encontró el texto target exacto. Ningún archivo fue modificado.`
+        );
+      }
+
+      entry.content = res.updated;
+      entry.replacements += res.replacements;
+    }
+
+    const results = [];
+    for (const entry of order) {
+      fs.writeFileSync(entry.fullPath, entry.content, 'utf8');
+      results.push({
+        path: entry.relPath,
+        replacements: entry.replacements,
+        bytes: Buffer.byteLength(entry.content, 'utf8')
+      });
+    }
+
+    const out = {
+      totalEdits: edits.length,
+      filesModified: results.map((r) => r.path),
+      results
+    };
+
+    if (typeof verifyCommand === 'string' && verifyCommand.trim()) {
+      out.verification = await this.runCommand({
+        command: verifyCommand.trim(),
+        cwd: verifyCwd,
+        timeoutMs: verifyTimeoutMs
+      });
+    }
+
+    return out;
+  }
+
   movePath({ source, destination } = {}) {
     if (!this.getPermissions().allowWrite) {
       throw new Error('La escritura/movimiento está desactivada en el panel local (/admin).');
@@ -1295,7 +1609,7 @@ export class WorkspaceHarness {
     };
   }
 
-  async runCommand({ command, cwd = '.', timeoutMs } = {}) {
+  async runCommand({ command, cwd = '.', timeoutMs, maxOutputChars } = {}) {
     if (!this.getPermissions().allowCommands) {
       throw new Error('La ejecución de comandos está desactivada actualmente en el panel local (/admin).');
     }
@@ -1340,11 +1654,39 @@ export class WorkspaceHarness {
         env: buildSanitizedShellEnv(process.env, this.getPermissions())
       });
 
-      const maxOut = 32768;
-      let stdout = '';
-      let stderr = '';
-      let stdoutTruncated = false;
-      let stderrTruncated = false;
+      const maxOut = Math.max(2048, Math.min(Number(maxOutputChars) || 16384, 32768));
+      const headBudget = Math.floor(maxOut * 0.25);
+      const tailBudget = maxOut - headBudget;
+      const createHeadTailBuffer = () => ({
+        head: '',
+        tail: '',
+        totalChars: 0,
+        truncated: false,
+        push(text) {
+          this.totalChars += text.length;
+          if (!this.truncated && this.head.length + text.length <= maxOut) {
+            this.head += text;
+            return;
+          }
+          if (!this.truncated) {
+            const combined = this.head + text;
+            this.head = combined.slice(0, headBudget);
+            this.tail = combined.slice(-tailBudget);
+            this.truncated = true;
+            return;
+          }
+          const nextTail = this.tail + text;
+          this.tail = nextTail.length > tailBudget ? nextTail.slice(-tailBudget) : nextTail;
+        },
+        render(label) {
+          if (!this.truncated) return this.head;
+          const omitted = Math.max(0, this.totalChars - this.head.length - this.tail.length);
+          return `${this.head}\n...[${label} truncado: omitidos ${omitted} caracteres intermedios; mostrando inicio + final]...\n${this.tail}`;
+        }
+      });
+
+      const stdoutBuf = createHeadTailBuffer();
+      const stderrBuf = createHeadTailBuffer();
       let timedOut = false;
 
       const timer = setTimeout(() => {
@@ -1361,25 +1703,11 @@ export class WorkspaceHarness {
       }, effectiveTimeout);
 
       child.stdout.on('data', (chunk) => {
-        if (stdout.length < maxOut) {
-          const text = chunk.toString('utf8');
-          const room = maxOut - stdout.length;
-          stdout += text.slice(0, room);
-          if (text.length > room) stdoutTruncated = true;
-        } else {
-          stdoutTruncated = true;
-        }
+        stdoutBuf.push(chunk.toString('utf8'));
       });
 
       child.stderr.on('data', (chunk) => {
-        if (stderr.length < maxOut) {
-          const text = chunk.toString('utf8');
-          const room = maxOut - stderr.length;
-          stderr += text.slice(0, room);
-          if (text.length > room) stderrTruncated = true;
-        } else {
-          stderrTruncated = true;
-        }
+        stderrBuf.push(chunk.toString('utf8'));
       });
 
       child.on('close', (code) => {
@@ -1388,8 +1716,8 @@ export class WorkspaceHarness {
           cwd: relPath.replace(/\\/g, '/'),
           exitCode: code,
           timedOut,
-          stdout: stdoutTruncated ? `${stdout}\n...[stdout truncado]` : stdout,
-          stderr: stderrTruncated ? `${stderr}\n...[stderr truncado]` : stderr
+          stdout: stdoutBuf.render('stdout'),
+          stderr: stderrBuf.render('stderr')
         });
       });
     });
